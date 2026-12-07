@@ -1,0 +1,31 @@
+import { clamp } from './core/util.js';
+
+let audio = null;
+export function initAudio() {
+  if (audio) return; const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  const ctx = new AC(), master = ctx.createGain(); master.gain.value = 0.55; master.connect(ctx.destination);
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
+  const eg = ctx.createGain(); eg.gain.value = 0;
+  const o1 = ctx.createOscillator(); o1.type = 'sawtooth'; const o2 = ctx.createOscillator(); o2.type = 'square';
+  o1.connect(f); o2.connect(f); f.connect(eg); eg.connect(master); o1.start(); o2.start();
+  const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const noise = (type, freq, q) => { const s = ctx.createBufferSource(); s.buffer = nb; s.loop = true; const bf = ctx.createBiquadFilter(); bf.type = type; bf.frequency.value = freq; bf.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; s.connect(bf); bf.connect(g); g.connect(master); s.start(); return g; };
+  audio = { ctx, o1, o2, f, eg, skid: noise('bandpass', 1800, 1.2), wind: noise('lowpass', 500, 0.5), nb, master };
+}
+export function resumeAudio() {
+  if (audio && audio.ctx.state === 'suspended') audio.ctx.resume();
+}
+export function updateAudio(rpm, th, slip, speed) {
+  if (!audio) return; const t = audio.ctx.currentTime, base = 38 + rpm * 150;
+  audio.o1.frequency.setTargetAtTime(base, t, 0.05); audio.o2.frequency.setTargetAtTime(base * 0.5, t, 0.05);
+  audio.f.frequency.setTargetAtTime(500 + rpm * 1800 + th * 600, t, 0.08);
+  audio.eg.gain.setTargetAtTime(0.1 + th * 0.1, t, 0.08);
+  audio.skid.gain.setTargetAtTime(clamp(slip, 0, 1) * 0.22, t, 0.05);
+  audio.wind.gain.setTargetAtTime(clamp(speed / 70, 0, 1) * 0.25, t, 0.1);
+}
+export function impactSound(v) {
+  if (!audio) return; const c = audio.ctx, s = c.createBufferSource(); s.buffer = audio.nb;
+  const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380; const g = c.createGain(), t = c.currentTime;
+  g.gain.setValueAtTime(clamp(v / 18, 0.1, 1) * 0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+  s.connect(f); f.connect(g); g.connect(audio.master); s.start(t, Math.random(), 0.5);
+}

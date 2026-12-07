@@ -17,23 +17,30 @@ permissions:
 
 jobs:
   check:
-    name: Cek kode
+    name: Cek kode & build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Cek sintaks JavaScript (ES module)
+          cache: npm
+      - run: npm ci
+      - name: Tes protokol & server
+        run: npm test
+      - name: Build client
+        run: npm run build
+      - name: Cek hasil build
         run: |
-          cp game.js "$RUNNER_TEMP/game.mjs"
-          node --check "$RUNNER_TEMP/game.mjs"
-      - name: Cek berkas wajib
-        run: |
-          test -f index.html && test -f game.js && test -f nginx.conf
-          grep -q 'game.js' index.html
-      - name: Cek shell script
-        run: sh -n setup.sh
+          test -f client/dist/index.html && test -f nginx.conf
+          grep -q 'Kota Drift' client/dist/index.html
+          ls client/dist/assets/*.js > /dev/null
+      # hasil build yang sudah dites inilah yang di-deploy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client-dist
+          path: client/dist
+          retention-days: 7
 
   deploy:
     name: Deploy ke VPS
@@ -46,6 +53,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: client-dist
+          path: dist
+
       - name: Siapkan SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -56,11 +68,12 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           printf 'Host target\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' "$DEPLOY_HOST" "$DEPLOY_USER" > ~/.ssh/config
 
-      - name: Kirim berkas game
-        run: rsync -az index.html game.js setup.sh target:/opt/web/html/
-
-      - name: Pastikan library ada
-        run: ssh target 'cd /opt/web/html && { [ -f lib/three/build/three.module.js ] && [ -f lib/cannon-es.js ] || sh setup.sh; }'
+      # assets ber-hash dikirim dulu, index.html terakhir, supaya pengunjung tidak pernah
+      # mendapat index.html yang merujuk ke asset yang belum ada
+      - name: Kirim hasil build
+        run: |
+          rsync -az --exclude index.html dist/ target:/opt/web/html/
+          rsync -az dist/index.html target:/opt/web/html/index.html
 
       - name: Update konfigurasi nginx (restart hanya jika berubah)
         run: |
@@ -70,9 +83,11 @@ jobs:
       - name: Smoke test
         run: |
           sleep 2
-          curl -fsS --retry 5 --retry-delay 2 "http://$DEPLOY_HOST/" | grep -q 'Kota Drift'
-          curl -fsS --retry 3 -o /dev/null "http://$DEPLOY_HOST/game.js"
-          curl -fsS --retry 3 -o /dev/null "http://$DEPLOY_HOST/lib/three/build/three.module.js"
+          html=$(curl -fsS --retry 5 --retry-delay 2 "http://$DEPLOY_HOST/")
+          echo "$html" | grep -q 'Kota Drift'
+          for asset in $(echo "$html" | grep -o '/assets/[^"]*\.js' | sort -u); do
+            curl -fsS --retry 3 -o /dev/null "http://$DEPLOY_HOST$asset"
+          done
           echo "Deploy OK"
 
       - name: Hapus kunci dari runner
