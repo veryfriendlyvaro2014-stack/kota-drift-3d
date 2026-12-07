@@ -40,3 +40,17 @@ Tanpa Docker, cukup layani folder ini dengan server statis apa pun, misalnya `py
 
 ## Lisensi
 MIT
+
+## CI/CD (auto deploy)
+Workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml):
+- **Pull request ke `main`** -> hanya cek kode (sintaks JS, berkas wajib, `setup.sh`).
+- **Push / merge ke `main`** -> cek kode, lalu deploy ke VPS lewat SSH (rsync), restart nginx hanya jika `nginx.conf` berubah, lalu smoke test.
+
+Secret repo yang dibutuhkan (Settings -> Secrets and variables -> Actions):
+
+| Secret | Isi |
+|---|---|
+| `DEPLOY_HOST` | IP/hostname VPS |
+| `DEPLOY_USER` | user SSH khusus deploy (hak akses hanya folder web + restart container `web`) |
+| `DEPLOY_SSH_KEY` | private key ed25519 untuk user tersebut |
+| `DEPLOY_KNOWN_HOSTS` | isi `known_hosts` (hasil `ssh-keyscan -t ed25519 <host>`), supaya host key terverifikasi |

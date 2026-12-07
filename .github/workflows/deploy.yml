@@ -1,0 +1,80 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]        # push langsung atau merge PR ke main -> deploy
+  pull_request:
+    branches: [main]        # PR hanya dicek, tidak di-deploy
+  workflow_dispatch:        # bisa dijalankan manual dari tab Actions
+
+# Hanya satu deploy berjalan pada satu waktu; deploy baru menunggu yang lama selesai.
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Cek kode
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Cek sintaks JavaScript (ES module)
+        run: |
+          cp game.js "$RUNNER_TEMP/game.mjs"
+          node --check "$RUNNER_TEMP/game.mjs"
+      - name: Cek berkas wajib
+        run: |
+          test -f index.html && test -f game.js && test -f nginx.conf
+          grep -q 'game.js' index.html
+      - name: Cek shell script
+        run: sh -n setup.sh
+
+  deploy:
+    name: Deploy ke VPS
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Siapkan SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host target\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' "$DEPLOY_HOST" "$DEPLOY_USER" > ~/.ssh/config
+
+      - name: Kirim berkas game
+        run: rsync -az index.html game.js setup.sh target:/opt/web/html/
+
+      - name: Pastikan library ada
+        run: ssh target 'cd /opt/web/html && { [ -f lib/three/build/three.module.js ] && [ -f lib/cannon-es.js ] || sh setup.sh; }'
+
+      - name: Update konfigurasi nginx (restart hanya jika berubah)
+        run: |
+          scp -q nginx.conf target:/opt/web/nginx.conf.new
+          ssh target 'cd /opt/web && if cmp -s nginx.conf nginx.conf.new; then rm nginx.conf.new; echo "nginx.conf tidak berubah"; else mv nginx.conf.new nginx.conf && sudo -n /usr/bin/docker restart web && echo "nginx di-restart"; fi'
+
+      - name: Smoke test
+        run: |
+          sleep 2
+          curl -fsS --retry 5 --retry-delay 2 "http://$DEPLOY_HOST/" | grep -q 'Kota Drift'
+          curl -fsS --retry 3 -o /dev/null "http://$DEPLOY_HOST/game.js"
+          curl -fsS --retry 3 -o /dev/null "http://$DEPLOY_HOST/lib/three/build/three.module.js"
+          echo "Deploy OK"
+
+      - name: Hapus kunci dari runner
+        if: always()
+        run: rm -f ~/.ssh/id_deploy ~/.ssh/config
