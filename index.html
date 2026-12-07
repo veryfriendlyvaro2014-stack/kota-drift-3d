@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Kota Drift - 3D Racing</title>
+<style>
+  :root{--fg:#f4f6fa;--glass:rgba(12,16,24,.55);--acc:#ff4d3d}
+  *{box-sizing:border-box;margin:0}
+  html,body{height:100%;overflow:hidden;background:#05070b;color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+  #c{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+  .vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.55) 100%)}
+  .panel{position:fixed;background:var(--glass);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12);border-radius:14px}
+  #speedo{right:20px;bottom:20px;padding:12px 20px;text-align:center;min-width:150px}
+  #speed{font-size:58px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+  #speedo small{opacity:.7;font-size:12px;letter-spacing:2px}
+  #gear{display:inline-block;margin-top:6px;padding:2px 12px;border-radius:8px;background:var(--acc);font-weight:700;font-size:18px}
+  #bar{height:5px;margin-top:8px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
+  #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3dd6ff,#ffd23d,#ff4d3d)}
+  #mapw{left:20px;bottom:20px;padding:6px;border-radius:50%}
+  #mini{display:block;border-radius:50%}
+  #help{left:20px;top:20px;padding:10px 14px;font-size:12.5px;line-height:1.7}
+  #help b{display:inline-block;min-width:54px;color:#ffd23d}
+  #top{right:20px;top:20px;padding:8px 14px;font-size:13px;text-align:right}
+  #start{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:rgba(3,5,9,.55);backdrop-filter:blur(3px);text-align:center;padding:0 16px}
+  #start h1{font-size:clamp(34px,7vw,72px);font-weight:900;letter-spacing:-2px;text-shadow:0 4px 30px rgba(0,0,0,.6)}
+  #start h1 span{color:var(--acc)}
+  #start p{opacity:.8;max-width:520px;line-height:1.6}
+  #go{cursor:pointer;border:0;border-radius:12px;padding:16px 46px;font-size:20px;font-weight:800;color:#fff;background:var(--acc);box-shadow:0 8px 30px rgba(255,77,61,.45);transition:transform .15s}
+  #go:hover{transform:scale(1.06)} #go:disabled{opacity:.5;cursor:wait}
+  #touch{position:fixed;inset:auto 0 0 0;display:none;justify-content:space-between;padding:0 18px 26px;pointer-events:none}
+  #touch div{display:flex;gap:12px;pointer-events:auto}
+  #touch button{width:74px;height:74px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;font-size:26px;touch-action:none}
+  @media (pointer:coarse){#touch{display:flex}#help{display:none}#mapw{bottom:130px}#speedo{bottom:130px}}
+</style>
+<script type="importmap">
+{"imports":{"three":"./lib/three/build/three.module.js","three/addons/":"./lib/three/examples/jsm/","cannon-es":"./lib/cannon-es.js"}}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="vig"></div>
+
+<div id="help" class="panel">
+  <b>W / ↑</b> Gas &nbsp; <b>S / ↓</b> Rem / mundur<br>
+  <b>A D / ← →</b> Belok &nbsp; <b>Space</b> Rem tangan (drift)<br>
+  <b>Shift</b> Nitro &nbsp; <b>R</b> Reset mobil<br>
+  <b>C</b> Ganti kamera &nbsp; <b>T</b> Waktu: siang/sore/malam
+</div>
+<div id="top" class="panel"><span id="mode">Sore</span> &middot; <span id="fps">-- fps</span></div>
+<div id="mapw" class="panel"><canvas id="mini" width="170" height="170"></canvas></div>
+<div id="speedo" class="panel">
+  <div id="speed">0</div><small>KM/H</small><br>
+  <span id="gear">N</span>
+  <div id="bar"><i id="barfill"></i></div>
+</div>
+<div id="touch">
+  <div><button id="tl">◀</button><button id="tr">▶</button></div>
+  <div><button id="tb">■</button><button id="tg">▲</button></div>
+</div>
+
+<div id="start">
+  <h1>KOTA <span>DRIFT</span></h1>
+  <p>Jelajahi kota 3D dengan mobil sport. Fisika suspensi nyata, drift, ramp loncat, tumpukan peti &amp; drum yang bisa ditabrak, siang-sore-malam.</p>
+  <button id="go" disabled>Memuat dunia...</button>
+  <p style="font-size:13px;opacity:.55">Pakai keyboard. Di HP muncul tombol layar.</p>
+</div>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
