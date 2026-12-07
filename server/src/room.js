@@ -148,8 +148,10 @@ export class Room {
     if (Math.abs(s.x) > CITY_LIMIT || Math.abs(s.z) > CITY_LIMIT || s.y < -20 || s.y > 300) return false;
     if (Math.hypot(s.vx, s.vy, s.vz) > MAX_SPEED) return false;
     if (p.last) {
-      // teleport: jarak antar update tidak boleh melebihi kecepatan maksimum (+ kelonggaran reset)
-      const dt = Math.max(0.1, (t - p.lastAt) / 1000);
+      // teleport: jarak antar update tidak boleh melebihi kecepatan maksimum (+ kelonggaran reset).
+      // dt dibatasi 0,5 s: fisika client ikut berhenti saat tab tak aktif, jadi jeda panjang
+      // tidak pernah berarti lompatan jauh yang sah
+      const dt = Math.min(0.5, Math.max(0.1, (t - p.lastAt) / 1000));
       if (Math.hypot(s.x - p.last.x, s.y - p.last.y, s.z - p.last.z) > MAX_SPEED * dt * 1.5 + 3) return false;
     }
     return true;
@@ -166,7 +168,7 @@ export class Room {
       if (!pr || pr.owner !== p.id) continue;
       if (!finite(s.x, s.y, s.z) || Math.abs(s.x) > PROP_LIMIT || Math.abs(s.z) > PROP_LIMIT || s.y < -20 || s.y > 500) continue;
       pr.bytes = new Uint8Array(data.subarray(o, o + PROP_BYTES));
-      pr.s = [s.x, s.y, s.z, s.qx, s.qy, s.qz, s.qw];
+      pr.s = [s.x, s.y, s.z, s.qx, s.qy, s.qz, s.qw, s.sleep ? 1 : 0];
       pr.t = t;
       this.dirtyProps.add(s.id);
     }

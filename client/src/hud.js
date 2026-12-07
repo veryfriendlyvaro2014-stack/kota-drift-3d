@@ -3,6 +3,8 @@ import { adaptQuality } from './core/renderer.js';
 import { blocksInfo } from './world/city.js';
 import { WALL } from './world/layout.js';
 import { chassis, fwdW, state } from './car/localCar.js';
+import { remotes } from './net/multiplayer.js';
+import { colorHex } from './car/remoteCar.js';
 
 const mini = $('mini'), mctx = mini.getContext('2d'), elSpeed = $('speed'), elGear = $('gear'), elBar = $('barfill'), elFps = $('fps');
 export function drawMini() {
@@ -16,6 +18,13 @@ export function drawMini() {
   for (const b of blocksInfo) for (const [x, z, w, d] of b.lots) c.fillRect(x - w / 2, z - d / 2, w, d);
   c.strokeStyle = '#8791a0'; c.lineWidth = 2 / sc;
   c.strokeRect(-WALL, -WALL, WALL * 2, WALL * 2);
+  // pemain lain
+  c.lineWidth = 1.5 / sc; c.strokeStyle = '#05070b';
+  for (const r of remotes.values()) {
+    if (!r.car.mesh.visible) continue;
+    const p = r.position;
+    c.fillStyle = colorHex(r.color); c.beginPath(); c.arc(p.x, p.z, 5 / sc, 0, 7); c.fill(); c.stroke();
+  }
   c.restore();
   c.save(); c.translate(S / 2, S / 2 + 18); c.fillStyle = '#ff4d3d'; c.beginPath(); c.moveTo(0, -9); c.lineTo(6, 7); c.lineTo(0, 3); c.lineTo(-6, 7); c.closePath(); c.fill(); c.restore();
 }

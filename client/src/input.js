@@ -1,7 +1,9 @@
 import { $ } from './core/util.js';
 
 export const keys = {}, touch = {};
+export const typing = (e) => e.target instanceof HTMLInputElement;
 addEventListener('keydown', (e) => {
+  if (typing(e)) return;
   keys[e.code] = true;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
 });

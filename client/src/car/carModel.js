@@ -36,7 +36,7 @@ function buildCar(color) {
   add(new THREE.BoxGeometry(0.55, 0.05, 1.9), black, 2.0, 0.76, 0);
   add(new THREE.BoxGeometry(2.0, 0.006, 0.2), new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.3 }), -1.1, 0.305, 0);
   g.position.y = 0.15;
-  return { group: g, tailMat };
+  return { group: g, tailMat, paint };
 }
 
 function buildWheel() {
@@ -61,7 +61,7 @@ onPreset((p) => {
 
 // headlights=false untuk mobil remote: tiap SpotLight menambah biaya shader di semua material
 export function createCarVisual(color = DEFAULT_COLOR, { headlights = true } = {}) {
-  const { group, tailMat } = buildCar(color);
+  const { group, tailMat, paint } = buildCar(color);
   const mesh = new THREE.Group(); mesh.add(group); scene.add(mesh);
   const wheels = [0, 1, 2, 3].map(() => { const w = buildWheel(); scene.add(w); return w; });
   const headLights = [];
@@ -69,7 +69,7 @@ export function createCarVisual(color = DEFAULT_COLOR, { headlights = true } = {
     const sp = new THREE.SpotLight(0xfff0d0, 2200 * timeOfDay.preset.head, 140, 0.5, 0.6, 2); sp.position.set(-2.1, 0.25, s * 0.62);
     const tg = new THREE.Object3D(); tg.position.set(-30, -0.4, s * 0.5); mesh.add(tg); sp.target = tg; mesh.add(sp); headLights.push(sp);
   }
-  const car = { mesh, wheels, tailMat, headLights, tailBase: tailBaseFor(timeOfDay.preset) };
+  const car = { mesh, wheels, tailMat, paint, headLights, tailBase: tailBaseFor(timeOfDay.preset) };
   cars.push(car);
   return car;
 }

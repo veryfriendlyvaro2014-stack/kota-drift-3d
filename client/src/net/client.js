@@ -1,0 +1,94 @@
+import { PROTOCOL_VERSION, PING_INTERVAL_MS } from '../../../shared/constants.js';
+import { decodeSnapshot, encodeCarMsg, encodePropsMsg } from '../../../shared/protocol.js';
+
+// default: server di host yang sama (/ws diproxy Vite saat dev, nginx saat produksi)
+const WS_URL = import.meta.env.VITE_WS_URL || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+
+export const net = {
+  status: 'connecting',   // connecting | online | offline
+  joined: false, id: 0,
+  online: 0, max: 0,
+  rtt: 0, offset: 0,      // offset: waktu server − performance.now()
+  reject: null,           // 'full' | 'version' | 'kicked' | null
+};
+
+const handlers = new Map();
+export function on(type, fn) { if (!handlers.has(type)) handlers.set(type, []); handlers.get(type).push(fn); }
+function emit(type, ...args) { for (const fn of handlers.get(type) || []) fn(...args); }
+
+let ws = null, retry = 0, pingTimer = 0, profile = null, wantJoin = false, gotPong = false;
+
+export const serverNow = () => performance.now() + net.offset;
+const isOpen = () => ws && ws.readyState === WebSocket.OPEN;
+
+export function connect() {
+  net.status = 'connecting'; emit('status');
+  try { ws = new WebSocket(WS_URL); } catch { scheduleReconnect(); return; }
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => {
+    retry = 0; gotPong = false; net.status = 'online'; emit('status');
+    ping(); pingTimer = setInterval(ping, PING_INTERVAL_MS);
+    if (wantJoin) sendHello();
+  };
+  ws.onmessage = (e) => {
+    if (typeof e.data !== 'string') { decodeSnapshot(e.data, onCar, onProp); return; }
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    onJson(m);
+  };
+  ws.onclose = () => {
+    clearInterval(pingTimer);
+    const was = net.joined;
+    net.joined = false; net.id = 0; net.status = 'offline'; net.online = 0;
+    if (was) emit('disconnected');
+    emit('status');
+    scheduleReconnect();
+  };
+  ws.onerror = () => {};
+}
+
+function scheduleReconnect() { setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++)); }
+
+function onCar(id, t, s) { if (id !== net.id) emit('car', id, t, s); }
+function onProp(t, s) { emit('prop', t, s); }
+
+function onJson(m) {
+  switch (m.t) {
+    case 'info':
+      net.online = m.n; net.max = m.max; emit('status');
+      if (wantJoin && !net.joined && net.reject === 'full' && m.n < m.max) sendHello();
+      return;
+    case 'welcome':
+      net.joined = true; net.id = m.id; net.reject = null; net.online = m.players.length + 1;
+      if (!gotPong) net.offset = m.s - performance.now();
+      emit('welcome', m); emit('status');
+      return;
+    case 'reject':
+      net.reject = m.reason; emit('status');
+      return;
+    case 'kicked':
+      net.reject = 'kicked'; wantJoin = false; emit('status');
+      return;
+    case 'pong': {
+      const t = performance.now(), rtt = t - m.c, off = m.s + rtt / 2 - t;
+      net.offset = gotPong ? net.offset + (off - net.offset) * 0.2 : off;
+      net.rtt = gotPong ? net.rtt + (rtt - net.rtt) * 0.3 : rtt;
+      gotPong = true;
+      return;
+    }
+    case 'join': case 'leave': case 'own': case 'pings':
+      emit(m.t, m);
+  }
+}
+
+function ping() { sendJson({ t: 'ping', c: performance.now(), r: Math.round(net.rtt) }); }
+function sendHello() { sendJson({ t: 'hello', v: PROTOCOL_VERSION, name: profile.name, color: profile.color }); }
+
+// dipanggil saat MULAI; bila server belum tersambung, hello dikirim begitu koneksi terbuka
+export function join(p) {
+  profile = p; wantJoin = true;
+  if (isOpen()) sendHello();
+}
+
+export function sendJson(o) { if (isOpen()) ws.send(JSON.stringify(o)); }
+export function sendCar(state) { if (isOpen() && net.joined) ws.send(encodeCarMsg(state)); }
+export function sendProps(list) { if (isOpen() && net.joined && list.length) ws.send(encodePropsMsg(list)); }

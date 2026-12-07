@@ -83,6 +83,11 @@ test('state mobil diteruskan lewat snapshot; teleport & kecepatan mustahil ditol
   a.bin(encodeCarMsg(car(46, 26)));
   assert.equal(room.players.get(id(a)).last.x, 46);
   assert.equal(room.players.get(id(a)).bad, 0);
+
+  // diam lama lalu teleport tetap ditolak
+  room.players.get(id(a)).lastAt -= 5000;
+  a.bin(encodeCarMsg(car(-200, -200)));
+  assert.equal(room.players.get(id(a)).last.x, 46);
 });
 
 test('update tidak valid terus-menerus berujung kick', () => {
