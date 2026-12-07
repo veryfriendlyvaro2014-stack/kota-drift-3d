@@ -1,0 +1,241 @@
+import { MSG, CAR_BYTES, PROP_BYTES, MAX_PROP_ID, readCar, readProp, encodeSnapshot } from '../../shared/protocol.js';
+import {
+  PROTOCOL_VERSION, MAX_PLAYERS, TICK_HZ, PING_INTERVAL_MS, IDLE_KICK_MS, PROP_STALE_MS,
+  CITY_LIMIT, MAX_SPEED, NAME_MAX, CAR_COLORS,
+} from '../../shared/constants.js';
+
+const MAX_CONNECTIONS = 40;          // termasuk yang masih di menu (belum hello)
+const MSG_PER_SEC = 120;             // di atas ini pesan dibuang
+const KICK_MSG_PER_SEC = 400;        // di atas ini koneksi diputus
+const KICK_BAD_UPDATES = 40;         // ~2 detik update mobil tidak valid berturut-turut
+const MAX_BUFFERED = 256 * 1024;     // klien lambat: lewati snapshot daripada menumpuk
+const PROP_LIMIT = CITY_LIMIT * 2;   // props bisa terlempar melewati tembok
+
+const t0 = performance.now();
+export const now = () => Math.round(performance.now() - t0);
+const finite = (...v) => v.every(Number.isFinite);
+const view = (buf) => new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+
+export function cleanName(name, id) {
+  const s = String(name ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, NAME_MAX);
+  return s || `Pemain ${id}`;
+}
+
+export class Room {
+  constructor({ log = console.log, timers = true } = {}) {
+    this.log = log;
+    this.conns = new Set();
+    this.players = new Map();     // id → player
+    this.props = new Map();       // id → { id, owner, bytes, s, t }
+    this.dirtyProps = new Set();
+    this.nextId = 1;
+    this.timers = timers ? [setInterval(() => this.tick(), 1000 / TICK_HZ), setInterval(() => this.housekeeping(), PING_INTERVAL_MS)] : [];
+  }
+
+  close() { this.timers.forEach(clearInterval); }
+
+  connect(ws, ip = '?') {
+    if (this.conns.size >= MAX_CONNECTIONS) { ws.close(1013, 'server sibuk'); return; }
+    const c = { ws, ip, player: null, lastMsg: Date.now(), win: Date.now(), n: 0 };
+    this.conns.add(c);
+    this.send(c, this.info());
+    ws.on('message', (data, isBinary) => this.onMessage(c, data, isBinary));
+    ws.on('close', () => this.disconnect(c));
+    ws.on('error', () => {});
+  }
+
+  /* ---------- kirim ---------- */
+  info() { return { t: 'info', n: this.players.size, max: MAX_PLAYERS }; }
+  send(c, obj) { if (c.ws.readyState === 1) c.ws.send(JSON.stringify(obj)); }
+  broadcast(obj, except) {
+    const s = JSON.stringify(obj);
+    for (const p of this.players.values()) if (p !== except && p.conn.ws.readyState === 1) p.conn.ws.send(s);
+  }
+  broadcastLobby() {
+    const s = JSON.stringify(this.info());
+    for (const c of this.conns) if (!c.player && c.ws.readyState === 1) c.ws.send(s);
+  }
+  kick(c, reason) {
+    this.log(`kick ${c.player ? c.player.name : c.ip}: ${reason}`);
+    this.send(c, { t: 'kicked', reason });
+    c.ws.close(4000, reason);
+  }
+
+  /* ---------- terima ---------- */
+  onMessage(c, data, isBinary) {
+    const t = Date.now();
+    c.lastMsg = t;
+    if (t - c.win >= 1000) { c.win = t; c.n = 0; }
+    if (++c.n > KICK_MSG_PER_SEC) return this.kick(c, 'spam');
+    if (c.n > MSG_PER_SEC) return;
+    if (Array.isArray(data)) data = Buffer.concat(data);
+    if (isBinary) { if (c.player) this.onBinary(c.player, data); return; }
+    let m;
+    try { m = JSON.parse(data.toString()); } catch { return; }
+    if (!m || typeof m.t !== 'string') return;
+    switch (m.t) {
+      case 'hello': return this.join(c, m);
+      case 'ping':
+        this.send(c, { t: 'pong', c: m.c, s: now() });
+        if (c.player && Number.isFinite(m.r)) c.player.rtt = Math.max(0, Math.min(9999, Math.round(m.r)));
+        return;
+      case 'claim': if (c.player) this.claim(c.player, m.ids); return;
+      case 'release': if (c.player) this.release(c.player, m.ids); return;
+    }
+  }
+
+  join(c, m) {
+    if (c.player) return;
+    if (m.v !== PROTOCOL_VERSION) return this.send(c, { t: 'reject', reason: 'version' });
+    if (this.players.size >= MAX_PLAYERS) return this.send(c, { t: 'reject', reason: 'full' });
+    const used = new Set([...this.players.values()].map((p) => p.slot));
+    let slot = 0; while (used.has(slot)) slot++;
+    const id = this.allocId();
+    const color = Number.isInteger(m.color) && m.color >= 0 && m.color < CAR_COLORS.length ? m.color : slot % CAR_COLORS.length;
+    const p = { id, slot, conn: c, name: cleanName(m.name, id), color, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
+    const others = [...this.players.values()].map(publicInfo);
+    c.player = p; this.players.set(id, p);
+    this.send(c, { t: 'welcome', id, slot, s: now(), players: others, props: this.propsSnapshot() });
+    this.broadcast({ t: 'join', p: publicInfo(p) }, p);
+    this.broadcastLobby();
+    this.log(`join #${id} "${p.name}" slot ${slot} dari ${c.ip} (${this.players.size}/${MAX_PLAYERS})`);
+  }
+
+  allocId() {
+    // id 1..255 berputar supaya id pemain yang baru keluar tidak langsung dipakai ulang
+    for (let i = 0; i < 255; i++) {
+      const id = this.nextId;
+      this.nextId = this.nextId >= 255 ? 1 : this.nextId + 1;
+      if (!this.players.has(id)) return id;
+    }
+    throw new Error('id habis');
+  }
+
+  disconnect(c) {
+    this.conns.delete(c);
+    const p = c.player;
+    if (!p) return;
+    c.player = null;
+    this.players.delete(p.id);
+    const ids = [];
+    for (const pr of this.props.values()) if (pr.owner === p.id) { pr.owner = 0; ids.push(pr.id); }
+    if (ids.length) this.broadcast({ t: 'own', o: 0, ids, s: this.propStates(ids) });
+    this.broadcast({ t: 'leave', id: p.id });
+    this.broadcastLobby();
+    this.log(`leave #${p.id} "${p.name}" (${this.players.size}/${MAX_PLAYERS})`);
+  }
+
+  onBinary(p, data) {
+    if (data.byteLength < 1) return;
+    const dv = view(data), type = dv.getUint8(0);
+    if (type === MSG.CAR && dv.byteLength === 1 + CAR_BYTES) this.onCar(p, dv, data);
+    else if (type === MSG.PROPS && dv.byteLength >= 2) this.onProps(p, dv, data);
+  }
+
+  onCar(p, dv, data) {
+    const s = readCar(dv, 1), t = now();
+    if (!this.validCar(p, s, t)) {
+      if (++p.bad > KICK_BAD_UPDATES) this.kick(p.conn, 'posisi tidak valid');
+      return;
+    }
+    p.bad = 0;
+    p.bytes = new Uint8Array(data.subarray(1, 1 + CAR_BYTES));
+    p.t = t; p.last = { x: s.x, y: s.y, z: s.z }; p.lastAt = t;
+  }
+
+  validCar(p, s, t) {
+    if (!finite(s.x, s.y, s.z, s.vx, s.vy, s.vz)) return false;
+    if (Math.abs(s.x) > CITY_LIMIT || Math.abs(s.z) > CITY_LIMIT || s.y < -20 || s.y > 300) return false;
+    if (Math.hypot(s.vx, s.vy, s.vz) > MAX_SPEED) return false;
+    if (p.last) {
+      // teleport: jarak antar update tidak boleh melebihi kecepatan maksimum (+ kelonggaran reset)
+      const dt = Math.max(0.1, (t - p.lastAt) / 1000);
+      if (Math.hypot(s.x - p.last.x, s.y - p.last.y, s.z - p.last.z) > MAX_SPEED * dt * 1.5 + 3) return false;
+    }
+    return true;
+  }
+
+  onProps(p, dv, data) {
+    const n = dv.getUint8(1);
+    if (dv.byteLength !== 2 + n * PROP_BYTES) return;
+    const t = now(), s = {};
+    for (let i = 0; i < n; i++) {
+      const o = 2 + i * PROP_BYTES;
+      readProp(dv, o, s);
+      const pr = this.props.get(s.id);
+      if (!pr || pr.owner !== p.id) continue;
+      if (!finite(s.x, s.y, s.z) || Math.abs(s.x) > PROP_LIMIT || Math.abs(s.z) > PROP_LIMIT || s.y < -20 || s.y > 500) continue;
+      pr.bytes = new Uint8Array(data.subarray(o, o + PROP_BYTES));
+      pr.s = [s.x, s.y, s.z, s.qx, s.qy, s.qz, s.qw];
+      pr.t = t;
+      this.dirtyProps.add(s.id);
+    }
+  }
+
+  /* ---------- kepemilikan props ---------- */
+  getProp(id) {
+    let pr = this.props.get(id);
+    if (!pr) { pr = { id, owner: 0, bytes: null, s: null, t: 0 }; this.props.set(id, pr); }
+    return pr;
+  }
+
+  claim(p, ids) {
+    if (!Array.isArray(ids)) return;
+    const t = now(), granted = [], denied = new Map();
+    for (const id of ids.slice(0, 128)) {
+      if (!Number.isInteger(id) || id < 0 || id > MAX_PROP_ID) continue;
+      const pr = this.getProp(id);
+      if (pr.owner === p.id) { pr.t = t; continue; }
+      if (pr.owner === 0 || t - pr.t > PROP_STALE_MS) { pr.owner = p.id; pr.t = t; granted.push(id); }
+      else { if (!denied.has(pr.owner)) denied.set(pr.owner, []); denied.get(pr.owner).push(id); }
+    }
+    if (granted.length) this.broadcast({ t: 'own', o: p.id, ids: granted });
+    for (const [o, list] of denied) this.send(p.conn, { t: 'own', o, ids: list, s: this.propStates(list) });
+  }
+
+  release(p, ids) {
+    if (!Array.isArray(ids)) return;
+    const list = [];
+    for (const id of ids.slice(0, 256)) {
+      const pr = this.props.get(id);
+      if (pr && pr.owner === p.id) { pr.owner = 0; list.push(id); }
+    }
+    // pose akhir ikut dikirim: snapshot tick berikutnya bisa datang setelah pesan ini
+    if (list.length) this.broadcast({ t: 'own', o: 0, ids: list, s: this.propStates(list) });
+  }
+
+  propStates(ids) {
+    const out = [];
+    for (const id of ids) { const pr = this.props.get(id); if (pr && pr.s) out.push([id, ...pr.s]); }
+    return out;
+  }
+
+  propsSnapshot() {
+    const out = [];
+    for (const pr of this.props.values()) if (pr.s || pr.owner) out.push({ i: pr.id, o: pr.owner, s: pr.s });
+    return out;
+  }
+
+  /* ---------- loop ---------- */
+  tick() {
+    if (!this.players.size) { this.dirtyProps.clear(); return; }
+    const cars = [], props = [];
+    for (const p of this.players.values()) if (p.bytes) cars.push({ id: p.id, t: p.t, bytes: p.bytes });
+    for (const id of this.dirtyProps) { const pr = this.props.get(id); if (pr && pr.bytes) props.push({ t: pr.t, bytes: pr.bytes }); }
+    this.dirtyProps.clear();
+    if (!cars.length && !props.length) return;
+    const buf = encodeSnapshot(cars, props);
+    for (const p of this.players.values()) {
+      const ws = p.conn.ws;
+      if (ws.readyState === 1 && ws.bufferedAmount < MAX_BUFFERED) ws.send(buf);
+    }
+  }
+
+  housekeeping() {
+    const t = Date.now();
+    for (const c of this.conns) if (t - c.lastMsg > IDLE_KICK_MS) { this.log(`timeout ${c.player ? c.player.name : c.ip}`); c.ws.terminate(); }
+    if (this.players.size) this.broadcast({ t: 'pings', p: [...this.players.values()].map((p) => [p.id, p.rtt]) });
+  }
+}
+
+const publicInfo = (p) => ({ id: p.id, name: p.name, color: p.color, slot: p.slot });

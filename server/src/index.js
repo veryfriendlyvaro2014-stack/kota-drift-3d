@@ -1,0 +1,38 @@
+import http from 'node:http';
+import { WebSocketServer } from 'ws';
+import { Room } from './room.js';
+import { MAX_PLAYERS, PROTOCOL_VERSION } from '../../shared/constants.js';
+
+const PORT = Number(process.env.PORT) || 3001;
+const HOST = process.env.HOST; // kosong = semua alamat IPv4 & IPv6
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+
+const room = new Room({ log });
+
+const server = http.createServer((req, res) => {
+  if (req.url === '/health' || req.url === '/ws/health') {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, players: room.players.size, max: MAX_PLAYERS, protocol: PROTOCOL_VERSION }));
+    return;
+  }
+  res.writeHead(404).end();
+});
+
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+wss.on('connection', (ws, req) => {
+  const fwd = req.headers['x-forwarded-for'];
+  const ip = (typeof fwd === 'string' && fwd.split(',')[0].trim()) || req.socket.remoteAddress;
+  room.connect(ws, ip);
+});
+
+server.listen(PORT, HOST, () => log(`Kota Drift server: ws://${HOST || 'localhost'}:${PORT}/ws (maks ${MAX_PLAYERS} pemain, protokol v${PROTOCOL_VERSION})`));
+
+function shutdown() {
+  log('mematikan server...');
+  room.close();
+  for (const ws of wss.clients) ws.close(1001, 'server restart');
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 1500).unref();
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

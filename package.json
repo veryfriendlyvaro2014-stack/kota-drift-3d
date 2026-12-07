@@ -3,11 +3,18 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "client"
+    "client",
+    "server"
   ],
   "scripts": {
-    "dev": "npm run dev -w client",
+    "dev": "concurrently -k -n client,server -c cyan,magenta \"npm run dev -w client\" \"npm run dev -w server\"",
     "build": "npm run build -w client",
-    "preview": "npm run preview -w client"
+    "preview": "npm run preview -w client",
+    "server": "npm start -w server",
+    "bots": "npm run bots -w server --",
+    "test": "node --test \"shared/*.test.js\" \"server/**/*.test.js\""
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
   }
 }

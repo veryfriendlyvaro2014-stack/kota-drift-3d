@@ -1,0 +1,13 @@
+{
+  "name": "@kota-drift/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch-path=src --watch-path=../shared src/index.js",
+    "start": "node src/index.js",
+    "bots": "node scripts/bots.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
+  }
+}
