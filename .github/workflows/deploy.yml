@@ -64,8 +64,8 @@ jobs:
 
       - name: Update konfigurasi nginx (restart hanya jika berubah)
         run: |
-          scp -q nginx.conf target:/opt/web/nginx.conf.new
-          ssh target 'cd /opt/web && if cmp -s nginx.conf nginx.conf.new; then rm nginx.conf.new; echo "nginx.conf tidak berubah"; else mv nginx.conf.new nginx.conf && sudo -n /usr/bin/docker restart web && echo "nginx di-restart"; fi'
+          scp -q nginx.conf target:/opt/web/deploy/nginx.conf.new
+          ssh target 'cd /opt/web && if cmp -s nginx.conf deploy/nginx.conf.new; then echo "nginx.conf tidak berubah"; else cat deploy/nginx.conf.new > nginx.conf && sudo -n /usr/bin/docker restart web && echo "nginx di-restart"; fi; rm -f deploy/nginx.conf.new'
 
       - name: Smoke test
         run: |
