@@ -1,0 +1,30 @@
+import { $ } from './core/util.js';
+import { adaptQuality } from './core/renderer.js';
+import { blocksInfo } from './world/city.js';
+import { WALL } from './world/layout.js';
+import { chassis, fwdW, state } from './car/localCar.js';
+
+const mini = $('mini'), mctx = mini.getContext('2d'), elSpeed = $('speed'), elGear = $('gear'), elBar = $('barfill'), elFps = $('fps');
+export function drawMini() {
+  const S = 170, sc = 0.34, cp = chassis.position, c = mctx;
+  c.clearRect(0, 0, S, S); c.save(); c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, 7); c.clip();
+  c.fillStyle = '#10161d'; c.fillRect(0, 0, S, S);
+  c.translate(S / 2, S / 2 + 18); c.rotate(-Math.PI / 2 - Math.atan2(fwdW.z, fwdW.x)); c.scale(sc, sc); c.translate(-cp.x, -cp.z);
+  c.fillStyle = '#2b3b2a';
+  for (const b of blocksInfo) { if (b.type === 'park') { c.fillStyle = '#2f5a2e'; c.fillRect(b.cx - 21, b.cz - 21, 42, 42); } }
+  c.fillStyle = '#4b5663';
+  for (const b of blocksInfo) for (const [x, z, w, d] of b.lots) c.fillRect(x - w / 2, z - d / 2, w, d);
+  c.strokeStyle = '#8791a0'; c.lineWidth = 2 / sc;
+  c.strokeRect(-WALL, -WALL, WALL * 2, WALL * 2);
+  c.restore();
+  c.save(); c.translate(S / 2, S / 2 + 18); c.fillStyle = '#ff4d3d'; c.beginPath(); c.moveTo(0, -9); c.lineTo(6, 7); c.lineTo(0, 3); c.lineTo(-6, 7); c.closePath(); c.fill(); c.restore();
+}
+
+let frames = 0, fpsT = 0, qT = 0, qN = 0;
+export function hud(dt) {
+  const kmh = Math.round(state.speed * 3.6);
+  elSpeed.textContent = kmh; elGear.textContent = state.gear; elBar.style.width = Math.min(100, (state.speed / 85) * 100) + '%';
+  frames++; fpsT += dt; qT += dt; qN++;
+  if (fpsT >= 0.5) { elFps.textContent = Math.round(frames / fpsT) + ' fps'; frames = 0; fpsT = 0; }
+  if (qT >= 2.5) { adaptQuality(qT / qN); qT = 0; qN = 0; }
+}

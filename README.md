@@ -1,6 +1,6 @@
 # Kota Drift - game mobil 3D di browser
 
-Game balap/drift 3D yang berjalan langsung di browser, dibuat dengan **Three.js** (grafik) dan **cannon-es** (fisika). Tanpa build step: cukup file statis yang dilayani nginx di Docker.
+Game balap/drift 3D yang berjalan langsung di browser, dibuat dengan **Three.js** (grafik) dan **cannon-es** (fisika), di-bundle dengan **Vite**.
 
 ## Fitur
 - Kota 3D prosedural (7x7 blok): gedung bertekstur jendela menyala, taman, pohon, lampu jalan, marka jalan & zebra cross
@@ -23,20 +23,24 @@ Game balap/drift 3D yang berjalan langsung di browser, dibuat dengan **Three.js*
 | `C` | Ganti kamera (dekat / jauh / kokpit) |
 | `T` | Ganti waktu (sore / siang / malam) |
 
-## Menjalankan dengan Docker
+## Menjalankan (development)
+Butuh Node.js 20+.
 ```sh
-sh setup.sh              # unduh three.js & cannon-es ke ./lib (sekali saja)
-docker compose up -d
-# buka http://localhost:8080
+npm install
+npm run dev        # http://localhost:5180
+npm run build      # hasil di client/dist
+npm run preview    # coba hasil build
 ```
 
-Tanpa Docker, cukup layani folder ini dengan server statis apa pun, misalnya `python -m http.server 8080` (setelah `sh setup.sh`). Gunakan HTTP server; membuka `index.html` langsung dari file tidak bisa karena memakai ES modules.
-
 ## Struktur
-- `index.html` - halaman, HUD, dan importmap
-- `game.js` - seluruh game (kota, mobil, fisika, kamera, audio, partikel)
-- `nginx.conf` - konfigurasi nginx dengan gzip
-- `docker-compose.yml`, `setup.sh` - deploy dan unduh library
+- `client/index.html` - halaman & HUD
+- `client/src/main.js` - bootstrap dan game loop
+- `client/src/core/` - util, renderer/composer, state permainan
+- `client/src/world/` - langit & preset waktu, tekstur, fisika, kota, props
+- `client/src/car/` - model mobil dan simulasi mobil pemain
+- `client/src/fx/`, `audio.js`, `input.js`, `camera.js`, `hud.js` - partikel, suara, kontrol, kamera, HUD
+
+Layout kota dibuat dari RNG berseed. Urutan import di `main.js` menentukan urutan pemanggilan `rnd()`, jadi jangan diubah.
 
 ## Lisensi
 MIT
