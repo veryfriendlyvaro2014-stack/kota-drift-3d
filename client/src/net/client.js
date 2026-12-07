@@ -1,5 +1,6 @@
 import { PROTOCOL_VERSION, PING_INTERVAL_MS } from '../../../shared/constants.js';
 import { decodeSnapshot, encodeCarMsg, encodePropsMsg } from '../../../shared/protocol.js';
+import { logError, logWarn, logInfo, probeServer } from '../core/errorlog.js';
 
 // default: server di host yang sama (/ws diproxy Vite saat dev, nginx saat produksi)
 const WS_URL = import.meta.env.VITE_WS_URL || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
@@ -17,15 +18,19 @@ export function on(type, fn) { if (!handlers.has(type)) handlers.set(type, []); 
 function emit(type, ...args) { for (const fn of handlers.get(type) || []) fn(...args); }
 
 let ws = null, retry = 0, pingTimer = 0, profile = null, wantJoin = false, gotPong = false;
+let connectAt = 0, failCount = 0, everOnline = false;
 
 export const serverNow = () => performance.now() + net.offset;
 const isOpen = () => ws && ws.readyState === WebSocket.OPEN;
 
 export function connect() {
   net.status = 'connecting'; emit('status');
-  try { ws = new WebSocket(WS_URL); } catch { scheduleReconnect(); return; }
+  connectAt = performance.now();
+  try { ws = new WebSocket(WS_URL); } catch (e) { logError('net', `WebSocket tidak bisa dibuat: ${e && e.message}`, { data: { url: WS_URL } }); scheduleReconnect(); return; }
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => {
+    if (failCount) logInfo('net', 'WebSocket tersambung kembali', { data: { gagalSebelumnya: failCount, ms: Math.round(performance.now() - connectAt) } });
+    failCount = 0; everOnline = true;
     retry = 0; gotPong = false; net.status = 'online'; emit('status');
     ping(); pingTimer = setInterval(ping, PING_INTERVAL_MS);
     if (wantJoin) sendHello();
@@ -35,15 +40,29 @@ export function connect() {
     let m; try { m = JSON.parse(e.data); } catch { return; }
     onJson(m);
   };
-  ws.onclose = () => {
+  ws.onclose = (e) => {
     clearInterval(pingTimer);
     const was = net.joined;
+    reportClose(e, was);
     net.joined = false; net.id = 0; net.status = 'offline'; net.online = 0;
     if (was) emit('disconnected');
     emit('status');
     scheduleReconnect();
   };
   ws.onerror = () => {};
+}
+
+// Catat pemutusan/kegagalan koneksi. Kegagalan beruntun tidak membanjiri log: percobaan pertama
+// dan tiap kelipatan 5 saja yang dicatat (sisanya dihitung oleh dedup), plus diagnosa penyebab.
+function reportClose(e, was) {
+  failCount++;
+  const code = e && e.code, reason = (e && e.reason) || '-';
+  const data = { url: WS_URL, kode: code, alasan: reason, bersih: !!(e && e.wasClean), percobaan: failCount, pernahOnline: everOnline, ms: Math.round(performance.now() - connectAt) };
+  if (was) { logWarn('net', `koneksi ke game server terputus (kode ${code})`, { data }); probeServer(WS_URL); return; }
+  if (failCount === 1 || failCount % 5 === 0) {
+    logError('net', `server tidak terjangkau: WebSocket gagal tersambung (kode ${code})`, { data });
+    probeServer(WS_URL);
+  }
 }
 
 function scheduleReconnect() { setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++)); }

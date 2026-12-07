@@ -1,6 +1,10 @@
 import { defineConfig } from 'vite';
 
+// versi build ikut tercatat di tiap laporan error (SHA commit di CI, 'dev' di lokal)
+const BUILD = (process.env.GITHUB_SHA || 'dev').slice(0, 7);
+
 export default defineConfig({
+  define: { __BUILD__: JSON.stringify(BUILD) },
   server: {
     port: 5180,
     host: true,

@@ -7,6 +7,11 @@ const PORT = Number(process.env.PORT) || 3001;
 const HOST = process.env.HOST; // kosong = semua alamat IPv4 & IPv6
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
+// error yang lolos dicatat (docker logs) lalu proses keluar supaya di-restart oleh supervisor/Docker
+const fatal = (kind) => (err) => { console.error(new Date().toISOString(), `[FATAL] ${kind}:`, err && err.stack ? err.stack : err); process.exit(1); };
+process.on('uncaughtException', fatal('uncaughtException'));
+process.on('unhandledRejection', fatal('unhandledRejection'));
+
 const room = new Room({ log });
 
 const server = http.createServer((req, res) => {
