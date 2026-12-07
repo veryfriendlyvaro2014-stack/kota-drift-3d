@@ -1,5 +1,9 @@
 import * as CANNON from 'cannon-es';
 
+// mobil remote (kinematik) hanya bertabrakan dengan mobil lokal, supaya props hanya
+// digerakkan oleh pemiliknya dan tidak berbeda antar client
+export const GROUP = { STATIC: 1, CAR: 2, PROP: 4, REMOTE: 8 };
+
 export const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -12, 0) });
 world.broadphase = new CANNON.SAPBroadphase(world);
 world.allowSleep = true;

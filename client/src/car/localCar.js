@@ -1,10 +1,10 @@
 import * as CANNON from 'cannon-es';
 import { clamp, lerp, damp } from '../core/util.js';
 import { game } from '../core/game.js';
-import { world, carMat } from '../world/physics.js';
+import { world, carMat, GROUP } from '../world/physics.js';
 import { keys, touch } from '../input.js';
 import { updateAudio, impactSound } from '../audio.js';
-import { spawnSmoke, spawnExhaust, addSkid } from '../fx/particles.js';
+import { emitCarFx, newFxTimers } from '../fx/carFx.js';
 import { createCarVisual } from './carModel.js';
 
 const FWD_SIGN = -1;           // depan model = -X, gaya maju = negatif
@@ -14,6 +14,7 @@ chassis.addShape(new CANNON.Box(new CANNON.Vec3(2.05, 0.25, 0.93)), new CANNON.V
 chassis.addShape(new CANNON.Box(new CANNON.Vec3(0.75, 0.32, 0.75)), new CANNON.Vec3(0.4, 0.65, 0));
 chassis.position.set(45, 1.2, 30);
 chassis.angularDamping = 0.35; chassis.linearDamping = 0.01; chassis.allowSleep = false;
+chassis.collisionFilterGroup = GROUP.CAR; chassis.collisionFilterMask = GROUP.STATIC | GROUP.PROP | GROUP.REMOTE;
 export const vehicle = new CANNON.RaycastVehicle({ chassisBody: chassis });
 const WO = {
   radius: 0.38, directionLocal: new CANNON.Vec3(0, -1, 0), axleLocal: new CANNON.Vec3(0, 0, 1),
@@ -43,10 +44,17 @@ export function resetCar() {
   chassis.quaternion.vmult(new CANNON.Vec3(-1, 0, 0), fwdW);
   const th = Math.atan2(fwdW.z, -fwdW.x);
   chassis.position.y = Math.max(chassis.position.y, 0) + 1.5;
-  chassis.quaternion.setFromEuler(0, th, 0); chassis.velocity.setZero(); chassis.angularVelocity.setZero(); flipT = 0;
+  chassis.quaternion.setFromEuler(0, th, 0); chassis.velocity.setZero(); chassis.angularVelocity.setZero(); flipT = 0; resetFlag = true;
 }
+// pindahkan mobil ke titik spawn menghadap yaw (radian)
+export function placeCar(x, z, yaw) {
+  chassis.position.set(x, 1.2, z); chassis.quaternion.setFromEuler(0, yaw, 0);
+  chassis.velocity.setZero(); chassis.angularVelocity.setZero(); flipT = 0; resetFlag = true;
+}
+let resetFlag = false;
 const tmpV = new CANNON.Vec3(), exPos = new CANNON.Vec3(), exWorld = new CANNON.Vec3();
-let skidT = 0, exAcc = 0;
+const fxTimers = newFxTimers();
+const fx = { th: false, br: false, hb: false, boost: false, steer: 0, slip: 0, speed: 0, vx: 0, vz: 0, fx: 0, fz: 0, rear: [null, null], exhaust: (x, y, z) => chassis.pointToWorldFrame(exPos.set(x, y, z), exWorld) };
 export function drive(dt) {
   const th = keys.KeyW || keys.ArrowUp || touch.up, br = keys.KeyS || keys.ArrowDown || touch.down;
   const L = keys.KeyA || keys.ArrowLeft || touch.left, R = keys.KeyD || keys.ArrowRight || touch.right;
@@ -77,19 +85,10 @@ export function drive(dt) {
   state.gear = fs < -0.8 ? 'R' : speed < 0.6 && !th ? 'N' : String(gi.g); state.rpm = gi.rpm;
   const slip = clamp((Math.abs(vlat) - 2) / 8, 0, 1) + (hb && speed > 6 ? 0.6 : 0);
   // asap & jejak ban
-  skidT -= dt;
-  if (skidT <= 0 && speed > 3 && (slip > 0.2 || (th && Math.abs(steer) > 0.2 && speed > 14))) {
-    skidT = 0.035;
-    for (const i of [2, 3]) { const w = vehicle.wheelInfos[i]; if (w.isInContact) { const p = w.raycastResult.hitPointWorld; if (slip > 0.2) addSkid(p, v.x, v.z); spawnSmoke(p, v.x, v.z); if (slip > 0.6) spawnSmoke(p, v.x, v.z); } }
-  }
-  // asap knalpot: tipis saat idle, makin tebal saat gas, belok, drift & nitro
-  const turning = Math.abs(steer) > 0.1 || slip > 0.1;
-  const power = clamp((th ? 0.35 : 0) + (turning && th ? 0.3 : 0) + clamp(slip, 0, 1) * 0.4 + (boost ? 0.35 : 0) + (hb && th ? 0.2 : 0), 0, 1);
-  exAcc += dt * (9 + power * 95);
-  while (exAcc >= 1) {
-    exAcc -= 1;
-    for (const z of [-0.5, 0.5]) { exPos.set(2.2, -0.05, z); chassis.pointToWorldFrame(exPos, exWorld); spawnExhaust(exWorld, -fwdW.x, -fwdW.z, v.x, v.z, power); }
-  }
+  for (const i of [2, 3]) { const w = vehicle.wheelInfos[i]; fx.rear[i - 2] = w.isInContact ? w.raycastResult.hitPointWorld : null; }
+  fx.th = !!th; fx.br = !!br; fx.hb = !!hb; fx.boost = !!boost; fx.steer = steer; fx.slip = slip; fx.speed = speed;
+  fx.vx = v.x; fx.vz = v.z; fx.fx = fwdW.x; fx.fz = fwdW.z;
+  emitCarFx(fxTimers, fx, dt);
   updateAudio(state.rpm, state.th, slip, speed);
 }
 
@@ -97,4 +96,14 @@ export function syncLocalCar() {
   car.mesh.position.copy(chassis.position); car.mesh.quaternion.copy(chassis.quaternion);
   for (let i = 0; i < 4; i++) { vehicle.updateWheelTransform(i); const t = vehicle.wheelInfos[i].worldTransform; car.wheels[i].position.copy(t.position); car.wheels[i].quaternion.copy(t.quaternion); }
   car.tailMat.emissiveIntensity = state.brk ? 4.5 : car.tailBase;
+}
+
+// state yang dikirim ke server (lihat shared/protocol.js)
+export function getNetState(out) {
+  const p = chassis.position, q = chassis.quaternion, v = chassis.velocity;
+  out.th = fx.th; out.br = fx.br; out.hb = fx.hb; out.boost = fx.boost;
+  out.rl = !!fx.rear[0]; out.rr = !!fx.rear[1]; out.reset = resetFlag; resetFlag = false;
+  out.x = p.x; out.y = p.y; out.z = p.z; out.qx = q.x; out.qy = q.y; out.qz = q.z; out.qw = q.w;
+  out.vx = v.x; out.vy = v.y; out.vz = v.z; out.steer = steer; out.slip = fx.slip;
+  return out;
 }

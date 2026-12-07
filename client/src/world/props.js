@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { scene } from '../core/renderer.js';
 import { Y, Zax } from '../core/util.js';
-import { world, staticBox, propMat } from './physics.js';
+import { world, staticBox, propMat, GROUP } from './physics.js';
 import { woodTex } from './textures.js';
 import { worldGroup } from './city.js';
 import { SLAB } from './layout.js';
@@ -18,7 +18,14 @@ function addRamp(x, z, yaw, W = 7, L = 12, a = 0.3) {
   staticBox(lp.x, lp.y, lp.z, L / 2, t / 2, W / 2, q);
 }
 const props = [];
-function addProp(mesh, body) { mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh); body.allowSleep = true; body.sleepSpeedLimit = 0.25; body.sleepTimeLimit = 0.8; world.addBody(body); props.push({ mesh, body }); }
+// id = urutan pembuatan; harus sama di semua client karena dipakai di protokol jaringan
+function addProp(mesh, body) {
+  mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
+  body.allowSleep = true; body.sleepSpeedLimit = 0.25; body.sleepTimeLimit = 0.8;
+  body.collisionFilterGroup = GROUP.PROP; body.collisionFilterMask = GROUP.STATIC | GROUP.CAR | GROUP.PROP;
+  const id = props.length; body.propId = id; world.addBody(body);
+  props.push({ id, mesh, body });
+}
 const crateGeo = new THREE.BoxGeometry(1, 1, 1), crateMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.85 });
 const barrelGeo = new THREE.CylinderGeometry(0.4, 0.4, 1.0, 16);
 const barrelMats = [0xc0392b, 0x2a6fb0, 0xd8a31a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, metalness: 0.5 }));
@@ -40,5 +47,5 @@ for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) crate(-150 + i * 1.02, 0
 
 export { props };
 export function syncProps() {
-  for (const p of props) if (p.body.sleepState !== CANNON.Body.SLEEPING) { p.mesh.position.copy(p.body.position); p.mesh.quaternion.copy(p.body.quaternion); }
+  for (const p of props) if (p.body.sleepState !== CANNON.Body.SLEEPING || p.body.type === CANNON.Body.KINEMATIC) { p.mesh.position.copy(p.body.position); p.mesh.quaternion.copy(p.body.quaternion); }
 }
