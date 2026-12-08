@@ -1,14 +1,39 @@
 import * as THREE from 'three';
-import { camera } from './core/renderer.js';
+import { camera, canvas } from './core/renderer.js';
 import { clamp, lerp, damp, rr } from './core/util.js';
 import { game } from './core/game.js';
 import { keys } from './input.js';
 import { chassis, fwdW, state, car } from './car/localCar.js';
 
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
-let orbit = 0;
+let orbit = 0, menuOrbit = 0, wasMenu = false, offsetOn = false;
+const shift = { x: 0, y: 0 };
+// di toko/bengkel: seret dengan mouse/jari untuk memutar mobil
+canvas.addEventListener('pointermove', (e) => { if (game.menu && e.buttons) menuOrbit -= e.movementX * 0.008; });
+
+// mobil digeser ke samping layar supaya tidak tertutup panel toko
+function menuCamera(dt, cp) {
+  if (!wasMenu) { wasMenu = true; menuOrbit = Math.atan2(fwdW.z, fwdW.x) + Math.PI + 0.6; }   // mulai dari belakang-samping (knalpot terlihat)
+  menuOrbit += dt * 0.25;
+  const r = 7.6, k = 1 - Math.exp(-6 * dt);
+  camera.position.x += (cp.x + Math.cos(menuOrbit) * r - camera.position.x) * k;
+  camera.position.y += (cp.y + 2.5 - camera.position.y) * k;
+  camera.position.z += (cp.z + Math.sin(menuOrbit) * r - camera.position.z) * k;
+  camera.lookAt(cp.x, cp.y + 0.45, cp.z);
+  camera.fov = damp(camera.fov, 44, 6, dt);
+}
+function applyShift(dt) {
+  const wide = innerWidth >= 700, on = !!game.menu;
+  shift.x = damp(shift.x, on && wide ? innerWidth * 0.15 : 0, 6, dt); shift.y = damp(shift.y, on && !wide ? innerHeight * 0.2 : 0, 6, dt);
+  if (shift.x > 0.5 || shift.y > 0.5) { camera.setViewOffset(innerWidth, innerHeight, shift.x, shift.y, innerWidth, innerHeight); offsetOn = true; }
+  else if (offsetOn) { camera.clearViewOffset(); offsetOn = false; }
+}
+
 export function updateCamera(dt) {
   const cp = chassis.position;
+  applyShift(dt);
+  if (game.menu) { menuCamera(dt, cp); camera.updateProjectionMatrix(); return; }
+  wasMenu = false;
   if (!game.started) { // orbit menu
     orbit += dt * 0.12; tmpA.set(cp.x + Math.cos(orbit) * 9, cp.y + 2.6, cp.z + Math.sin(orbit) * 9);
     camera.position.copy(tmpA); camera.lookAt(cp.x, cp.y + 0.6, cp.z); camera.fov = 52; camera.updateProjectionMatrix(); return;

@@ -17,6 +17,40 @@
   #clock{text-align:center;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.12);white-space:nowrap}
   #clock b{font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:1px}
   #clock small{display:block;opacity:.7;font-size:11px;letter-spacing:.5px;margin-top:2px}
+  #coins{display:flex;align-items:baseline;justify-content:center;gap:6px;margin-bottom:8px;padding:4px 0 8px;border-bottom:1px solid rgba(255,255,255,.12);white-space:nowrap;font-size:15px}
+  #coins b{font-size:20px;font-variant-numeric:tabular-nums;color:#ffd23d}
+  #coins small{font-size:10px;color:#ff9a4a;margin-left:2px}
+  #coins.pop b{animation:coinpop .35s ease-out}
+  #coins.hot{box-shadow:0 1px 0 rgba(255,154,74,.5)}
+  @keyframes coinpop{0%{transform:scale(1)}40%{transform:scale(1.5);color:#fff}100%{transform:scale(1)}}
+  #placePrompt{left:50%;bottom:26px;transform:translateX(-50%);padding:10px 18px;font-size:15px;z-index:6;cursor:pointer;text-align:center}
+  #placePrompt b{color:#ffd23d}
+  #shopui{right:16px;top:16px;bottom:16px;width:min(420px,94vw);z-index:20;display:flex;flex-direction:column;background:rgba(10,14,22,.88);padding:0;overflow:hidden;touch-action:auto;user-select:none}
+  #shopui[hidden],#placePrompt[hidden]{display:none}
+  #shopui[data-kind=shop]{--k:#2bd4ff} #shopui[data-kind=garage]{--k:#ff9a2b}
+  #shopui header{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.12)}
+  #shopui header>div:first-child{flex:1} #shopui h2{font-size:20px;letter-spacing:1px;color:var(--k)} #shopui header small{opacity:.65;font-size:12px}
+  #shopCoins{font-size:18px;font-weight:700;color:#ffd23d;white-space:nowrap}
+  #shopClose{width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;font-size:16px;cursor:pointer}
+  #shopTabs{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.08)}
+  #shopTabs button{padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#e8ecf2;font:600 12px system-ui;cursor:pointer}
+  #shopTabs button[aria-selected=true]{background:var(--k);color:#07131a;border-color:var(--k)}
+  #shopTabs i{font-style:normal;margin-left:5px;padding:0 5px;border-radius:8px;background:rgba(0,0,0,.35);color:#fff;font-size:10px}
+  #shopList{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+  .item{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05)}
+  .item>div:first-child{flex:1;min-width:0} .item b{font-size:14px} .item p{font-size:12px;opacity:.7;margin:2px 0 4px;line-height:1.35}
+  .item.sel{border-color:var(--k);background:rgba(255,255,255,.1)} .item.on{border-color:#3ddc84} .item.locked{opacity:.55} .item.owned{opacity:.8}
+  .chips{display:flex;flex-wrap:wrap;gap:4px} .chips span{font-size:10.5px;padding:1px 7px;border-radius:9px;background:rgba(61,220,132,.16);color:#7ef0b0}
+  .item button{flex:none;padding:8px 12px;border-radius:9px;border:0;background:var(--k);color:#07131a;font:700 12.5px system-ui;cursor:pointer;white-space:nowrap}
+  .item button:disabled{background:rgba(255,255,255,.12);color:#aeb7c4;cursor:default}
+  .hint{font-size:12px;opacity:.6;line-height:1.5;padding:4px 2px}
+  #shopStats{padding:10px 14px 14px;border-top:1px solid rgba(255,255,255,.12);display:flex;flex-direction:column;gap:5px;font-size:12px}
+  #shopStats .row{display:flex;align-items:center;gap:8px} #shopStats .row span{width:76px;opacity:.75} #shopStats .row b{min-width:96px;text-align:right;font-variant-numeric:tabular-nums}
+  #shopStats .bar{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden} #shopStats .bar i{display:block;height:100%;background:#8aa0b8;transition:width .25s}
+  #shopStats .row.up .bar i{background:#3ddc84} #shopStats .row.up b{color:#7ef0b0} #shopStats .row.down .bar i{background:#ff6b5e} #shopStats .row.down b{color:#ff9a90}
+  @media (max-width:700px){#shopui{left:8px;right:8px;top:auto;bottom:8px;width:auto;height:62vh}#placePrompt{bottom:150px}
+    #shopStats{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;padding:8px 12px}#shopStats .bar{display:none}#shopStats .row span{flex:1;width:auto}#shopStats .row b{min-width:0}
+    #shopTabs{flex-wrap:nowrap;overflow-x:auto}#shopTabs button{flex:none}}
   #gear{display:inline-block;margin-top:6px;padding:2px 12px;border-radius:8px;background:var(--acc);font-weight:700;font-size:18px}
   #bar{height:5px;margin-top:8px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
   #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3dd6ff,#ffd23d,#ff4d3d)}
@@ -65,7 +99,8 @@
   <b>W / ↑</b> Gas &nbsp; <b>S / ↓</b> Rem / mundur<br>
   <b>A D / ← →</b> Belok &nbsp; <b>Space</b> Rem tangan (drift)<br>
   <b>Shift</b> Nitro &nbsp; <b>R</b> Reset mobil<br>
-  <b>C</b> Ganti kamera &nbsp; <b>F9</b> Log error<br>
+  <b>C</b> Ganti kamera &nbsp; <b>E</b> Masuk toko/bengkel<br>
+  <b>F9</b> Log error<br>
   Waktu berganti otomatis: pagi &rarr; siang &rarr; malam
 </div>
 <div id="top" class="panel"><span id="fps">-- fps</span><span id="ping"></span></div>
@@ -73,10 +108,22 @@
 <div id="toasts" aria-live="polite"></div>
 <div id="mapw" class="panel"><canvas id="mini" width="170" height="170"></canvas></div>
 <div id="speedo" class="panel">
+  <div id="coins" title="1 detik di atas 100 km/jam = 1 koin">🪙 <b id="coinN">0</b><small id="coinHint"></small></div>
   <div id="clock"><span id="clockIcon">🌅</span> <b id="clockTime">06:00</b><small id="clockInfo">Pagi</small></div>
   <div id="speed">0</div><small>KM/H</small><br>
   <span id="gear">N</span>
   <div id="bar"><i id="barfill"></i></div>
+</div>
+<div id="placePrompt" class="panel" hidden></div>
+<div id="shopui" class="panel" hidden>
+  <header>
+    <div><h2 id="shopTitle">TOKO PART</h2><small id="shopSub"></small></div>
+    <div id="shopCoins">🪙 <b>0</b></div>
+    <button id="shopClose" aria-label="Tutup (Esc)">✕</button>
+  </header>
+  <nav id="shopTabs" role="tablist"></nav>
+  <div id="shopList"></div>
+  <footer id="shopStats"></footer>
 </div>
 <div id="touch">
   <div><button id="tl">◀</button><button id="tr">▶</button></div>

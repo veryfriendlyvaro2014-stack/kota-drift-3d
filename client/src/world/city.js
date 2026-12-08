@@ -5,6 +5,7 @@ import { staticBox } from './physics.js';
 import { asphaltTex, concreteTex, grassTex, radialTex, facade, PALS, roofMat } from './textures.js';
 import { E, P, RW, SLAB } from './layout.js';
 import { onPreset } from './sky.js';
+import { buildPlace } from './places.js';
 
 export const worldGroup = new THREE.Group(); scene.add(worldGroup);
 export const blocksInfo = [];   // untuk minimap
@@ -80,13 +81,17 @@ function addBuilding(cx, cz, w, d, h, mat) {
   }
 }
 
+// blok khusus: Toko Part dan Bengkel berseberangan di jalan dekat titik spawn
+const SPECIAL = { '1,0': 'shop', '1,1': 'garage' };
 for (let bx = -3; bx <= 3; bx++) for (let bz = -3; bz <= 3; bz++) {
-  const cx = bx * P, cz = bz * P, plaza = bx === 0 && bz === 0, park = !plaza && rnd() < 0.15;
+  const special = SPECIAL[`${bx},${bz}`];
+  const cx = bx * P, cz = bz * P, plaza = bx === 0 && bz === 0, parkRoll = !plaza && rnd() < 0.15, park = parkRoll && !special;
   const slab = new THREE.Mesh(slabGeo, park ? parkMat : slabMat);
   slab.position.set(cx, SLAB / 2, cz); slab.receiveShadow = true; worldGroup.add(slab);
   staticBox(cx, SLAB / 2, cz, 21, SLAB / 2, 21);
-  const info = { cx, cz, type: plaza ? 'plaza' : park ? 'park' : 'city', lots: [] };
-  if (!plaza && !park) {
+  const info = { cx, cz, type: special || (plaza ? 'plaza' : park ? 'park' : 'city'), lots: [] };
+  if (special) info.lots.push(buildPlace(worldGroup, special, cx, cz));
+  else if (!plaza && !park) {
     const nx = rnd() < 0.5 ? 1 : 2, nz = rnd() < 0.5 ? 1 : 2, gap = 2;
     const lw = (36 - gap * (nx - 1)) / nx, ld = (36 - gap * (nz - 1)) / nz;
     const dist = Math.hypot(bx, bz), base = lerp(72, 16, clamp(dist / 4.3, 0, 1));

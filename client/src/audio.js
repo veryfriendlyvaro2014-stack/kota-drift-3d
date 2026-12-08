@@ -15,13 +15,33 @@ export function initAudio() {
 export function resumeAudio() {
   if (audio && audio.ctx.state === 'suspended') audio.ctx.resume();
 }
-export function updateAudio(rpm, th, slip, speed) {
-  if (!audio) return; const t = audio.ctx.currentTime, base = 38 + rpm * 150;
+// tone 0..3: knalpot aftermarket = lebih keras & lebih tinggi/garang
+export function updateAudio(rpm, th, slip, speed, tone = 0) {
+  if (!audio) return; const t = audio.ctx.currentTime, base = (38 + rpm * 150) * (1 + tone * 0.04);
   audio.o1.frequency.setTargetAtTime(base, t, 0.05); audio.o2.frequency.setTargetAtTime(base * 0.5, t, 0.05);
-  audio.f.frequency.setTargetAtTime(500 + rpm * 1800 + th * 600, t, 0.08);
-  audio.eg.gain.setTargetAtTime(0.1 + th * 0.1, t, 0.08);
+  audio.f.frequency.setTargetAtTime((500 + rpm * 1800 + th * 600) * (1 + tone * 0.28), t, 0.08);
+  audio.eg.gain.setTargetAtTime(0.1 + th * 0.1 + tone * 0.03, t, 0.08);
   audio.skid.gain.setTargetAtTime(clamp(slip, 0, 1) * 0.22, t, 0.05);
   audio.wind.gain.setTargetAtTime(clamp(speed / 70, 0, 1) * 0.25, t, 0.1);
+}
+// letupan knalpot (backfire): semburan noise pendek + dentuman rendah
+export function popSound(level = 1) {
+  if (!audio) return; const c = audio.ctx, t = c.currentTime;
+  for (let n = 0; n < 1 + level; n++) {
+    const s = c.createBufferSource(); s.buffer = audio.nb; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900 + Math.random() * 900; f.Q.value = 0.9;
+    const g = c.createGain(), t0 = t + n * 0.07; g.gain.setValueAtTime(0.5, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.11);
+    s.connect(f); f.connect(g); g.connect(audio.master); s.start(t0, Math.random(), 0.12);
+  }
+  const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.18);
+  const og = c.createGain(); og.gain.setValueAtTime(0.5, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.2); o.connect(og); og.connect(audio.master); o.start(t); o.stop(t + 0.22);
+}
+export function coinSound() {
+  if (!audio) return; const c = audio.ctx, t = c.currentTime;
+  for (const [f, d] of [[988, 0], [1319, 0.07]]) {
+    const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f; const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.09, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.16);
+    o.connect(g); g.connect(audio.master); o.start(t + d); o.stop(t + d + 0.18);
+  }
 }
 export function impactSound(v) {
   if (!audio) return; const c = audio.ctx, s = c.createBufferSource(); s.buffer = audio.nb;

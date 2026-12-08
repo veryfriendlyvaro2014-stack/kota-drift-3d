@@ -10,7 +10,9 @@ import { world } from './world/physics.js';
 import './world/city.js';
 import { props, syncProps } from './world/props.js';
 import { chassis, vehicle, state, drive, resetCar, syncLocalCar } from './car/localCar.js';
+import { updateShop, shop } from './shop/shop.js';
 import { updateParticles } from './fx/particles.js';
+import { updateFlames } from './fx/flames.js';
 import { initAudio, resumeAudio } from './audio.js';
 import { keys, typing } from './input.js';
 import { updateCamera } from './camera.js';
@@ -36,7 +38,7 @@ function frame(now) {
   drive(dt);
   updateNet(dt);
   world.step(1 / 60, dt, 5);
-  syncLocalCar(); syncProps(); updateParticles(dt); updateSky(chassis.position);
+  syncLocalCar(); syncProps(); updateParticles(dt); updateFlames(dt); updateShop(dt); updateSky(chassis.position);
   updateCamera(dt); hud(dt); drawMini();
   composer.render(dt);
 }
@@ -51,4 +53,4 @@ const go = $('go');
 go.disabled = false; go.textContent = 'MULAI MENGEMUDI';
 go.addEventListener('click', () => { initAudio(); resumeAudio(); joinGame(getProfile()); game.started = true; $('start').style.display = 'none'; });
 addEventListener('keydown', (e) => { if (!game.started && (e.code === 'Enter')) go.click(); });
-window.__g = { chassis, vehicle, keys, camera, state, scene, renderer, world, drive, resetCar, props, net, remotes, get pr() { return quality.pr; }, get started() { return game.started; }, go: () => go.click() };
+window.__g = { shop, chassis, vehicle, keys, camera, state, scene, renderer, world, drive, resetCar, props, net, remotes, get pr() { return quality.pr; }, get started() { return game.started; }, go: () => go.click() };
