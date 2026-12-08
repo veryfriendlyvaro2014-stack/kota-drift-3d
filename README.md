@@ -81,3 +81,36 @@ Secret repo yang dibutuhkan (Settings -> Secrets and variables -> Actions):
 | `DEPLOY_USER` | user SSH khusus deploy (hak akses hanya folder web + restart container `web`) |
 | `DEPLOY_SSH_KEY` | private key ed25519 untuk user tersebut |
 | `DEPLOY_KNOWN_HOSTS` | isi `known_hosts` (hasil `ssh-keyscan -t ed25519 <host>`), supaya host key terverifikasi |
+
+## Error log
+Error di browser pemain dicatat otomatis supaya masalah seperti "server tidak terjangkau" bisa dilacak.
+
+**Yang ditangkap** (`client/src/core/errorlog.js`): error JavaScript, promise yang ditolak, resource gagal dimuat, `console.error`, WebGL context lost, dan kegagalan WebSocket. Untuk WebSocket, client juga memeriksa `/ws/health` lalu mencatat **diagnosa penyebab**:
+
+| Hasil | Arti |
+|---|---|
+| `HTTP 404` | nginx belum mem-proxy `/ws` ke game server |
+| `HTTP 502/503/504` | proxy aktif tetapi game server tidak berjalan |
+| `HTTP 200` | game server hidup, cek header Upgrade/Connection di proxy |
+| timeout / network error | host tidak terjangkau (server mati, firewall, internet putus) |
+
+Error identik digabung (dedup 30 dtk), dibatasi 40 laporan/menit per sesi, dan kegagalan koneksi beruntun hanya dicatat pada percobaan ke-1 dan kelipatan 5.
+
+**Panel debug di game:** tekan `F9` (atau klik lencana merah "⚠ N error"). Isinya daftar error, diagnosa jaringan, tombol *Salin*, *Kirim ke server*, dan *Bersihkan*. Daftar bertahan sampai tab ditutup.
+
+**Di server:** browser mengirim batch JSON ke `POST /api/log`; nginx mencatatnya satu baris per laporan ke `/opt/web/logs/client-errors.log` (dibatasi 16 KB per body dan 30 req/menit per IP, hanya POST). Rotasi harian lewat logrotate, simpan 14 hari.
+
+**Membaca log:**
+```sh
+ssh root@HOST "cat /opt/web/logs/client-errors.log" | npm run -s logs -- --since 24h
+# opsi: --since 30m|2h|1d  --level error|warn|info  --grep teks  --raw (daftar lengkap + stack)  --json
+```
+Game server (Node) mencatat error fatal ke stdout: `docker logs <container>`.
+
+**Setup sekali di VPS** (nginx.conf di repo mengasumsikan ini):
+```sh
+mkdir -p /opt/web/logs && touch /opt/web/logs/client-errors.log
+# tambahkan volume di docker-compose nginx:
+#   - ./logs/client-errors.log:/var/log/nginx/client-errors.log
+```
+`nginx.conf` divalidasi dengan `nginx -t` di CI sebelum deploy.

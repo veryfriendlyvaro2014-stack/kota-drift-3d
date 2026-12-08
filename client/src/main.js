@@ -1,5 +1,6 @@
 // Urutan import di sini menentukan urutan pemanggilan rnd() saat membangun dunia.
 // Jangan diubah: kota harus identik dengan versi sebelumnya (dan nanti di semua client).
+import { setLogContext, logInfo } from './core/errorlog.js'; // harus pertama: tangkap error saat memuat dunia
 import { $ } from './core/util.js';
 import { game } from './core/game.js';
 import { scene, camera, renderer, composer, quality, applyResize } from './core/renderer.js';
@@ -25,10 +26,13 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyT') applyPreset((timeOfDay.idx + 1) % PRESETS.length);
 });
 
+let fpsNow = 0;
+setLogContext(() => ({ n: net.status, g: game.started ? 1 : 0, fps: fpsNow, pr: +quality.pr.toFixed(2), cam: game.camMode }));
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  fpsNow = Math.round(fpsNow * 0.9 + (1 / Math.max(dt, 0.001)) * 0.1);
   drive(dt);
   updateNet(dt);
   world.step(1 / 60, dt, 5);
@@ -42,6 +46,7 @@ applyPreset(0);
 applyResize();
 requestAnimationFrame(frame);
 startNetwork();
+logInfo('app', 'game dimuat', { data: { layar: `${innerWidth}x${innerHeight}`, dpr: devicePixelRatio } });
 const go = $('go');
 go.disabled = false; go.textContent = 'MULAI MENGEMUDI';
 go.addEventListener('click', () => { initAudio(); resumeAudio(); joinGame(getProfile()); game.started = true; $('start').style.display = 'none'; });
