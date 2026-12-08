@@ -1,9 +1,12 @@
 // Ekonomi koin, katalog suku cadang, dan loadout mobil. Logika murni (tanpa DOM), dites di shop.test.js.
 //
-// Koin: 1 detik di atas 100 km/jam = 1 koin.
+// Koin: tiap detik di atas 100 km/jam = 1 koin; di atas 200 km/jam = 3 koin per detik.
 // Toko: beli part (masuk inventori). Bengkel: pasang / copot part dari inventori.
 
-export const COIN_SPEED_KMH = 100;
+export const COIN_SPEED_KMH = 100;   // batas bawah: di atas ini mulai dapat koin
+// tingkat dari yang tertinggi; laju = koin per detik. Tepat di batas tidak dihitung (harus di atasnya).
+export const COIN_TIERS = [{ above: 200, rate: 3 }, { above: COIN_SPEED_KMH, rate: 1 }];
+export const coinRate = (kmh) => { for (const t of COIN_TIERS) if (kmh > t.above) return t.rate; return 0; };
 export const SAVE_VERSION = 2;
 export const START_COINS = 100;   // modal awal untuk semua pemain (pemain lama dapat sekali saat save naik ke v2)
 
@@ -117,12 +120,13 @@ export function equip(save, slotId, id) {
 }
 
 /* ---------------- koin dari ngebut ---------------- */
-// Menghitung total detik di atas COIN_SPEED_KMH. Mengembalikan jumlah koin baru pada tick ini.
+// Mengakumulasi (detik x laju koin) menurut kecepatan. Mengembalikan jumlah koin baru pada tick ini.
 export const createEarner = () => ({ acc: 0 });
 export function earn(earner, save, dt, speedKmh) {
-  if (!(dt > 0) || !(speedKmh > COIN_SPEED_KMH)) return 0;
-  earner.acc += Math.min(dt, 0.25);
-  const n = Math.floor(earner.acc);
+  const rate = coinRate(speedKmh);
+  if (!(dt > 0) || rate === 0) return 0;
+  earner.acc += Math.min(dt, 0.25) * rate;
+  const n = Math.floor(earner.acc + 1e-9);   // toleransi pembulatan desimal (mis. 60 x 1/60 detik)
   if (n > 0) { earner.acc -= n; save.coins += n; save.total += n; }
   return n;
 }

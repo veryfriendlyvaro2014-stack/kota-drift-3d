@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ITEMS, SLOTS, ITEM_BY_ID, itemsOf, createSave, sanitizeSave, buy, equip, owns,
-  createEarner, earn, computeStats, estimateTopKmh, COIN_SPEED_KMH, START_COINS, SAVE_VERSION,
+  createEarner, earn, computeStats, estimateTopKmh, COIN_SPEED_KMH, START_COINS, SAVE_VERSION, coinRate,
 } from './shop.js';
 
 test('katalog: id unik, slot valid, harga bulat, part bawaan gratis', () => {
@@ -59,9 +59,50 @@ test('koin: 1 detik di atas 100 km/jam = 1 koin, di bawah itu tidak', () => {
   for (let i = 0; i < 600; i++) earn(e, save, 1 / 60, 99.9);             // 10 detik di bawah batas
   for (let i = 0; i < 600; i++) earn(e, save, 1 / 60, COIN_SPEED_KMH);   // tepat 100 tidak dihitung
   assert.equal(save.coins, 1);
-  for (let i = 0; i < 300; i++) earn(e, save, 1 / 60, 220);              // 5 detik lagi
+  for (let i = 0; i < 300; i++) earn(e, save, 1 / 60, 180);              // 5 detik lagi (di bawah 200: tetap 1/dtk)
   assert.equal(save.coins, 6);
   assert.equal(save.total, 6);
+});
+
+test('laju koin per tingkat kecepatan: <=100 nol, >100 satu, >200 tiga', () => {
+  assert.equal(coinRate(0), 0);
+  assert.equal(coinRate(100), 0);
+  assert.equal(coinRate(100.1), 1);
+  assert.equal(coinRate(199.9), 1);
+  assert.equal(coinRate(200), 1);        // tepat 200 belum naik tingkat (harus di atas)
+  assert.equal(coinRate(200.1), 3);
+  assert.equal(coinRate(343), 3);
+  assert.equal(coinRate(NaN), 0);
+});
+
+test('koin: di atas 200 km/jam dapat 3 koin per detik', () => {
+  const save = createSave(), e = createEarner(); save.coins = 0;
+  for (let i = 0; i < 60; i++) earn(e, save, 1 / 60, 250);            // 1 detik di 250 km/h
+  assert.equal(save.coins, 3);
+  for (let i = 0; i < 60 * 4; i++) earn(e, save, 1 / 60, 320);        // 4 detik lagi
+  assert.equal(save.coins, 15);
+  assert.equal(save.total, 15);
+});
+
+test('koin: campuran 150 km/h (1/dtk) dan 220 km/h (3/dtk) dijumlahkan', () => {
+  const save = createSave(), e = createEarner(); save.coins = 0;
+  for (let i = 0; i < 60 * 5; i++) earn(e, save, 1 / 60, 150);        // 5 detik x 1
+  for (let i = 0; i < 60 * 5; i++) earn(e, save, 1 / 60, 220);        // 5 detik x 3
+  for (let i = 0; i < 60 * 5; i++) earn(e, save, 1 / 60, 90);         // di bawah batas
+  assert.equal(save.coins, 5 + 15);
+});
+
+test('koin: pecahan terakumulasi lintas tingkat tanpa hilang', () => {
+  const save = createSave(), e = createEarner(); save.coins = 0;
+  for (let i = 0; i < 20; i++) earn(e, save, 1 / 60, 250);            // 1/3 detik x 3 = 1 koin
+  assert.equal(save.coins, 1);
+  for (let i = 0; i < 10; i++) earn(e, save, 1 / 60, 130);            // 1/6 detik x 1 = 0,167
+  for (let i = 0; i < 10; i++) earn(e, save, 1 / 60, 250);            // 0,5 koin -> total pecahan 0,667
+  assert.equal(save.coins, 1);
+  for (let i = 0; i < 6; i++) earn(e, save, 1 / 60, 250);             // +0,3 -> 0,967: belum 1
+  assert.equal(save.coins, 1);
+  earn(e, save, 1 / 60, 250);                                          // +0,05 -> lewat 1
+  assert.equal(save.coins, 2);
 });
 
 test('koin: detik di atas 100 terakumulasi walau terputus-putus', () => {
