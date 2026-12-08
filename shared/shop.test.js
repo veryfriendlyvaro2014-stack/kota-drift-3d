@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ITEMS, SLOTS, ITEM_BY_ID, itemsOf, createSave, sanitizeSave, buy, equip, owns,
-  createEarner, earn, computeStats, estimateTopKmh, COIN_SPEED_KMH, START_COINS, SAVE_VERSION, coinRate, applyRedeem, hasRedeemed,
+  createEarner, earn, computeStats, estimateTopKmh, COIN_SPEED_KMH, START_COINS, SAVE_VERSION, coinRate,
 } from './shop.js';
 
 test('katalog: id unik, slot valid, harga bulat, part bawaan gratis', () => {
@@ -35,40 +35,6 @@ test('modal awal: save baru mulai dengan 100 koin', () => {
   assert.deepEqual(buy(s, 'ex-sport'), { ok: true });
   assert.equal(s.coins, 40);
   assert.equal(buy(createSave(), 'en-3').reason, 'poor');
-});
-
-test('redeem: hadiah masuk sekali per kode, kode sama kedua kali tidak menambah lagi', () => {
-  const s = createSave(); s.coins = 10;
-  const id = 'abcdef012345';
-  assert.deepEqual(applyRedeem(s, id, 777), { ok: true });
-  assert.equal(s.coins, 787);
-  assert.ok(hasRedeemed(s, id));
-  assert.deepEqual(applyRedeem(s, id, 777), { ok: false, reason: 'used' });
-  assert.equal(s.coins, 787);
-  assert.deepEqual(applyRedeem(s, '0123456789ab', 5), { ok: true });   // kode lain tetap bisa
-  assert.equal(s.coins, 792);
-});
-
-test('redeem: masukan tidak valid ditolak dan tidak mengubah koin', () => {
-  const s = createSave(); const c0 = s.coins;
-  for (const [id, n] of [[undefined, 10], ['pendek', 10], ['ZZZZZZZZZZZZ', 10], ['abcdef012345', 0], ['abcdef012345', -5], ['abcdef012345', NaN], ['abcdef012345', Infinity]]) {
-    assert.equal(applyRedeem(s, id, n).ok, false, `${id}/${n}`);
-  }
-  assert.equal(s.coins, c0); assert.equal(s.redeemed.length, 0);
-});
-
-test('redeem: daftar kode terpakai disimpan, dibersihkan saat dimuat, dan dibatasi 50', () => {
-  const s = createSave();
-  applyRedeem(s, 'abcdef012345', 100);
-  const re = sanitizeSave(JSON.parse(JSON.stringify(s)));
-  assert.deepEqual(re.redeemed, ['abcdef012345']);
-  assert.equal(re.coins, s.coins);                       // dimuat ulang: tidak ada bonus lagi
-  const dirty = sanitizeSave({ v: 2, redeemed: ['abcdef012345', 'abcdef012345', 'bukan-id', 42, null, '0123456789ab'] });
-  assert.deepEqual(dirty.redeemed, ['abcdef012345', '0123456789ab']);
-  assert.deepEqual(sanitizeSave({ v: 2, redeemed: 'x' }).redeemed, []);
-  assert.deepEqual(sanitizeSave(null).redeemed, []);
-  const many = sanitizeSave({ v: 2, redeemed: Array.from({ length: 80 }, (_, i) => i.toString(16).padStart(12, '0')) });
-  assert.equal(many.redeemed.length, 50);
 });
 
 test('migrasi: pemain lama (save v1) dapat bonus 100 koin sekali saja', () => {

@@ -5,10 +5,9 @@ import { chassis, car, state, setTune } from '../car/localCar.js';
 import { setCarParts } from '../car/parts.js';
 import { placeAt, updatePlaces } from '../world/places.js';
 import { coinSound } from '../audio.js';
-import { on, net, sendJson } from '../net/client.js';
 import {
   SLOTS, SLOT_BY_ID, ITEM_BY_ID, itemsOf, createSave, sanitizeSave, buy, equip, owns,
-  createEarner, earn, computeStats, estimateTopKmh, coinRate, START_COINS, applyRedeem,
+  createEarner, earn, computeStats, estimateTopKmh, coinRate, START_COINS,
 } from '../../../shared/shop.js';
 
 /* ====================== simpanan (localStorage) ====================== */
@@ -178,39 +177,6 @@ export function updateShop(dt) {
   else setPrompt(`Pelankan mobil (&lt; ${MAX_ENTER_KMH} km/h) untuk masuk <b>${nearPlace.name}</b>`);
   if (dirty && performance.now() - lastSave > 3000) persist();
 }
-
-/* ====================== kode redeem ====================== */
-// Kode diverifikasi SERVER (daftar kode hanya ada di konfigurasi VPS, bukan di repo/bundle); hasilnya { coins, id }.
-// Client mencegah kode yang sama dipakai dua kali pada simpanan ini (id disimpan di save.redeemed).
-const rdViews = [['redeemCode', 'redeemBtn', 'redeemMsg'], ['redeemCode2', 'redeemBtn2', 'redeemMsg2']].map(([i, b, m]) => ({ input: $(i), btn: $(b), msg: $(m) }));
-let rdPending = null, rdTimer = 0;
-function rdSay(text, ok) { for (const v of rdViews) { v.msg.textContent = text; v.msg.className = `rd-msg ${ok ? 'ok' : 'bad'}`; } }
-function rdBusy(on_) { for (const v of rdViews) v.btn.disabled = on_; }
-function submitRedeem(code) {
-  code = code.trim();
-  if (!code) return rdSay('Masukkan kode dulu.', false);
-  if (net.status !== 'online') return rdSay('Server tidak terjangkau. Kode hanya bisa ditukar saat online.', false);
-  if (rdPending) return;
-  rdPending = true; rdBusy(true); rdSay('Memeriksa kode…', true);
-  sendJson({ t: 'redeem', code });
-  rdTimer = setTimeout(() => { if (rdPending) { rdPending = false; rdBusy(false); rdSay('Tidak ada jawaban dari server, coba lagi.', false); } }, 6000);
-}
-for (const v of rdViews) {
-  v.btn.addEventListener('click', () => submitRedeem(v.input.value));
-  v.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitRedeem(v.input.value); } });
-}
-on('redeem', (m) => {
-  if (!rdPending) return;
-  rdPending = false; clearTimeout(rdTimer); rdBusy(false);
-  if (!m.ok) return rdSay(m.reason === 'slow' ? 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.' : 'Kode tidak valid.', false);
-  const r = applyRedeem(save, m.id, m.coins);
-  if (!r.ok) return rdSay(r.reason === 'used' ? 'Kode ini sudah kamu pakai di perangkat ini.' : 'Kode tidak valid.', false);
-  dirty = true; persist(); coinsChanged(true); coinSound();
-  for (const v of rdViews) v.input.value = '';
-  rdSay(`🎉 Berhasil! +${fmt(m.coins)} koin`, true);
-  toast(`🎟️ Kode redeem berhasil: +${fmt(m.coins)} koin`);
-  if (game.menu) renderAll();
-});
 
 // hadiah dari luar toko (mis. balapan): tambah koin, simpan, dan beri umpan balik
 export function awardCoins(n) {

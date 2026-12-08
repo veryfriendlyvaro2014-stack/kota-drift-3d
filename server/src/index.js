@@ -12,8 +12,7 @@ const fatal = (kind) => (err) => { console.error(new Date().toISOString(), `[FAT
 process.on('uncaughtException', fatal('uncaughtException'));
 process.on('unhandledRejection', fatal('unhandledRejection'));
 
-const room = new Room({ log, redeem: process.env.REDEEM_CODES });
-log(`kode redeem terpasang: ${room.redeem.size}`);   // jumlahnya saja; isi kode tidak dicatat
+const room = new Room({ log });
 
 const server = http.createServer((req, res) => {
   if (req.url === '/health' || req.url === '/ws/health') {

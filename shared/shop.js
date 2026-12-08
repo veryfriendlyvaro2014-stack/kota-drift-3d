@@ -71,7 +71,7 @@ const STOCK_IDS = SLOTS.filter((s) => s.stock).map((s) => s.stock);
 export function createSave() {
   const equipped = {};
   for (const s of SLOTS) equipped[s.id] = s.stock;
-  return { v: SAVE_VERSION, coins: START_COINS, total: 0, owned: [...STOCK_IDS], equipped, redeemed: [] };
+  return { v: SAVE_VERSION, coins: START_COINS, total: 0, owned: [...STOCK_IDS], equipped };
 }
 
 // bersihkan data dari localStorage: id tak dikenal dibuang, angka diperbaiki, part bawaan selalu dimiliki
@@ -84,8 +84,6 @@ export function sanitizeSave(raw) {
   const owned = new Set(STOCK_IDS);
   if (Array.isArray(raw.owned)) for (const id of raw.owned) if (typeof id === 'string' && ITEM_BY_ID[id]) owned.add(id);
   out.owned = [...owned];
-  // id kode redeem yang sudah dipakai (potongan hash dari server); sisanya dibuang
-  if (Array.isArray(raw.redeemed)) out.redeemed = [...new Set(raw.redeemed.filter((id) => typeof id === 'string' && /^[0-9a-f]{12}$/.test(id)))].slice(0, 50);
   if (raw.equipped && typeof raw.equipped === 'object') {
     for (const s of SLOTS) {
       const id = raw.equipped[s.id];
@@ -97,17 +95,6 @@ export function sanitizeSave(raw) {
 }
 
 export const owns = (save, id) => save.owned.includes(id);
-
-/* ---------------- kode redeem ---------------- */
-// Server memverifikasi kode lalu mengirim { coins, id }. Sisi sini mencegah kode yang sama dipakai dua kali pada simpanan yang sama.
-export const hasRedeemed = (save, id) => save.redeemed.includes(id);
-export function applyRedeem(save, id, coins) {
-  if (typeof id !== 'string' || !/^[0-9a-f]{12}$/.test(id) || !Number.isFinite(coins) || coins <= 0) return { ok: false, reason: 'invalid' };
-  if (hasRedeemed(save, id)) return { ok: false, reason: 'used' };
-  save.coins = Math.min(save.coins + Math.floor(coins), 1e9); save.redeemed.push(id);
-  if (save.redeemed.length > 50) save.redeemed.shift();
-  return { ok: true };
-}
 
 export function buy(save, id) {
   const it = ITEM_BY_ID[id];
