@@ -21,6 +21,7 @@ Game balap/drift 3D yang berjalan langsung di browser, dibuat dengan **Three.js*
 | `Shift` | Nitro |
 | `R` | Reset mobil |
 | `C` | Ganti kamera (dekat / jauh / kokpit) |
+| `E` | Masuk Toko Part / Bengkel (saat berada di lingkaran bercahaya, kecepatan < 25 km/jam) |
 
 ## Menjalankan (development)
 Butuh Node.js 20+.
@@ -123,3 +124,11 @@ Game server berjalan di container `kota-game` (`node:22-alpine`, user non-root, 
 - Setup sekali di VPS: servis `game` di `docker-compose.yml` (image `node:22-alpine`, `working_dir: /app`, `command: node server/src/index.js`, volume `./app:/app:ro`) dan izin sudo terbatas untuk user deploy: `docker restart web` dan `docker restart kota-game`.
 - Cek: `curl http://HOST/ws/health` -> `{"ok":true,"players":N,...}`; log: `docker logs kota-game`.
 - Uji beban dari lokal: `npm run bots -- 5 ws://HOST/ws`.
+
+## Koin, Toko Part & Bengkel
+- **Koin:** tiap **1 detik di atas 100 km/jam = 1 koin** (waktu terakumulasi). Jumlah koin tampil di panel kanan bawah.
+- **Toko Part** (gedung dengan lingkaran biru): beli part. Klik part untuk **melihatnya langsung di mobilmu** sebelum membeli; statistik sebelum/sesudah ditampilkan.
+- **Bengkel** (gedung oranye di seberang jalan): pasang atau copot part yang sudah dibeli. Mobil ditampilkan berputar (seret mouse/jari untuk memutar).
+- **Part** (26 item, harga 60-950 koin): knalpot (suara, tenaga, **api**: letupan saat lepas gas, semburan nitro, api penuh), mesin (Stage 1-3), gearbox (akselerasi / top speed), bumper depan & belakang, spoiler, side skirt, kap mesin. Part body menambah downforce (cengkeraman).
+- Kemajuan (koin, inventori, part terpasang) disimpan di `localStorage` browser. Part belum terlihat oleh pemain lain.
+- Katalog & aturan ekonomi: `shared/shop.js` (dites di `shared/shop.test.js`).

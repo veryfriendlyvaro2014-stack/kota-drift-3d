@@ -22,21 +22,22 @@ function buildCar(color) {
   const roof = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.07, 1.36), paint); roof.position.set(0.35, 0.89, 0);
   const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
   body.castShadow = true; cabin.castShadow = true; g.add(body, cabin, roof);
+  const refs = { stockTips: [], stockWing: [] };   // mesh bawaan yang disembunyikan bila diganti part toko
   for (const s of [-1, 1]) {
     add(new THREE.BoxGeometry(0.1, 0.1, 0.38), hl, -2.12, 0.1, s * 0.62);
     add(new THREE.BoxGeometry(0.08, 0.13, 0.5), tailMat, 2.12, 0.17, s * 0.58);
     add(new THREE.BoxGeometry(0.16, 0.1, 0.2), paint, -0.75, 0.42, s * 0.98);
     add(new THREE.BoxGeometry(2.4, 0.08, 0.05), black, 0.0, -0.3, s * 0.97);
-    add(new THREE.BoxGeometry(0.08, 0.34, 0.07), black, 1.95, 0.55, s * 0.55);
-    add(new THREE.CylinderGeometry(0.07, 0.07, 0.3, 10).rotateZ(Math.PI / 2), chrome, 2.12, -0.2, s * 0.5);
+    refs.stockWing.push(add(new THREE.BoxGeometry(0.08, 0.34, 0.07), black, 1.95, 0.55, s * 0.55));
+    refs.stockTips.push(add(new THREE.CylinderGeometry(0.07, 0.07, 0.3, 10).rotateZ(Math.PI / 2), chrome, 2.12, -0.2, s * 0.5));
   }
   add(new THREE.BoxGeometry(0.06, 0.12, 0.8), black, -2.13, -0.03, 0);
-  add(new THREE.BoxGeometry(0.45, 0.04, 1.9), black, -2.0, -0.31, 0);
-  add(new THREE.BoxGeometry(0.5, 0.05, 1.7), black, 1.9, -0.31, 0);
-  add(new THREE.BoxGeometry(0.55, 0.05, 1.9), black, 2.0, 0.76, 0);
+  refs.stockFront = add(new THREE.BoxGeometry(0.45, 0.04, 1.9), black, -2.0, -0.31, 0);
+  refs.stockRear = add(new THREE.BoxGeometry(0.5, 0.05, 1.7), black, 1.9, -0.31, 0);
+  refs.stockWing.push(add(new THREE.BoxGeometry(0.55, 0.05, 1.9), black, 2.0, 0.76, 0));
   add(new THREE.BoxGeometry(2.0, 0.006, 0.2), new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.3 }), -1.1, 0.305, 0);
   g.position.y = 0.15;
-  return { group: g, tailMat, paint };
+  return { group: g, tailMat, paint, refs };
 }
 
 function buildWheel() {
@@ -61,7 +62,7 @@ onPreset((p) => {
 
 // headlights=false untuk mobil remote: tiap SpotLight menambah biaya shader di semua material
 export function createCarVisual(color = DEFAULT_COLOR, { headlights = true } = {}) {
-  const { group, tailMat, paint } = buildCar(color);
+  const { group, tailMat, paint, refs } = buildCar(color);
   const mesh = new THREE.Group(); mesh.add(group); scene.add(mesh);
   const wheels = [0, 1, 2, 3].map(() => { const w = buildWheel(); scene.add(w); return w; });
   const headLights = [];
@@ -69,7 +70,7 @@ export function createCarVisual(color = DEFAULT_COLOR, { headlights = true } = {
     const sp = new THREE.SpotLight(0xfff0d0, 2200 * timeOfDay.preset.head, 140, 0.5, 0.6, 2); sp.position.set(-2.1, 0.25, s * 0.62);
     const tg = new THREE.Object3D(); tg.position.set(-30, -0.4, s * 0.5); mesh.add(tg); sp.target = tg; mesh.add(sp); headLights.push(sp);
   }
-  const car = { mesh, wheels, tailMat, paint, headLights, tailBase: tailBaseFor(timeOfDay.preset) };
+  const car = { mesh, body: group, refs, tips: [[2.2, -0.05, -0.5], [2.2, -0.05, 0.5]], wheels, tailMat, paint, headLights, tailBase: tailBaseFor(timeOfDay.preset) };
   cars.push(car);
   return car;
 }

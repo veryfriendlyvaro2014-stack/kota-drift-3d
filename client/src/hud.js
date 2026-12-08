@@ -14,8 +14,10 @@ export function drawMini() {
   c.translate(S / 2, S / 2 + 18); c.rotate(-Math.PI / 2 - Math.atan2(fwdW.z, fwdW.x)); c.scale(sc, sc); c.translate(-cp.x, -cp.z);
   c.fillStyle = '#2b3b2a';
   for (const b of blocksInfo) { if (b.type === 'park') { c.fillStyle = '#2f5a2e'; c.fillRect(b.cx - 21, b.cz - 21, 42, 42); } }
-  c.fillStyle = '#4b5663';
-  for (const b of blocksInfo) for (const [x, z, w, d] of b.lots) c.fillRect(x - w / 2, z - d / 2, w, d);
+  for (const b of blocksInfo) {
+    c.fillStyle = b.type === 'shop' ? '#2bd4ff' : b.type === 'garage' ? '#ff9a2b' : '#4b5663';
+    for (const [x, z, w, d] of b.lots) c.fillRect(x - w / 2, z - d / 2, w, d);
+  }
   c.strokeStyle = '#8791a0'; c.lineWidth = 2 / sc;
   c.strokeRect(-WALL, -WALL, WALL * 2, WALL * 2);
   // pemain lain

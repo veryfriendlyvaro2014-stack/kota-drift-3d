@@ -3,7 +3,7 @@ import { clamp, lerp, damp } from '../core/util.js';
 import { game } from '../core/game.js';
 import { world, carMat, GROUP } from '../world/physics.js';
 import { keys, touch } from '../input.js';
-import { updateAudio, impactSound } from '../audio.js';
+import { updateAudio, impactSound, popSound } from '../audio.js';
 import { emitCarFx, newFxTimers } from '../fx/carFx.js';
 import { createCarVisual } from './carModel.js';
 
@@ -32,11 +32,16 @@ chassis.addEventListener('collide', (e) => {
 
 /* ====================== simulasi mobil ====================== */
 const ENGINE = 2200, BRAKE = 70, GEAR_MAX = [16, 28, 40, 52, 66, 85];
+// pengaruh part dari toko (shared/shop.js computeStats); netral = mobil standar
+export const tune = { power: 1, accel: 1, drag: 1, down: 1, flame: 0, tone: 0 };
+export const setTune = (s) => Object.assign(tune, s);
+let demoT = 0, demoPrev = false;   // saat berada di menu toko/bengkel: peragakan asap & api knalpot
 let steer = 0, flipT = 0;
 export const fwdW = new CANNON.Vec3();
 const rightW = new CANNON.Vec3(), upW = new CANNON.Vec3();
 export const state = { speed: 0, fs: 0, th: 0, brk: false, gear: 'N', rpm: 0.2 };
 function gearInfo(sp) {
+  sp /= Math.sqrt(tune.power / tune.drag);   // mobil lebih kencang: rentang gigi ikut melebar
   let g = 0; while (g < GEAR_MAX.length - 1 && sp > GEAR_MAX[g]) g++;
   const lo = g ? GEAR_MAX[g - 1] * 0.62 : 0; return { g: g + 1, rpm: 0.2 + 0.8 * clamp((sp - lo) / (GEAR_MAX[g] - lo), 0, 1) };
 }
@@ -54,11 +59,12 @@ export function placeCar(x, z, yaw) {
 let resetFlag = false;
 const tmpV = new CANNON.Vec3(), exPos = new CANNON.Vec3(), exWorld = new CANNON.Vec3();
 const fxTimers = newFxTimers();
-const fx = { th: false, br: false, hb: false, boost: false, steer: 0, slip: 0, speed: 0, vx: 0, vz: 0, fx: 0, fz: 0, rear: [null, null], exhaust: (x, y, z) => chassis.pointToWorldFrame(exPos.set(x, y, z), exWorld) };
+const fx = { tips: null, flame: 0, onPop: () => popSound(tune.flame), th: false, br: false, hb: false, boost: false, steer: 0, slip: 0, speed: 0, vx: 0, vz: 0, fx: 0, fz: 0, rear: [null, null], exhaust: (x, y, z) => chassis.pointToWorldFrame(exPos.set(x, y, z), exWorld) };
 export function drive(dt) {
-  const th = keys.KeyW || keys.ArrowUp || touch.up, br = keys.KeyS || keys.ArrowDown || touch.down;
-  const L = keys.KeyA || keys.ArrowLeft || touch.left, R = keys.KeyD || keys.ArrowRight || touch.right;
-  const hb = keys.Space, boost = keys.ShiftLeft || keys.ShiftRight;
+  const menu = !!game.menu;   // di toko/bengkel: mobil diam (tidak menerima input)
+  const th = !menu && (keys.KeyW || keys.ArrowUp || touch.up), br = !menu && (keys.KeyS || keys.ArrowDown || touch.down);
+  const L = !menu && (keys.KeyA || keys.ArrowLeft || touch.left), R = !menu && (keys.KeyD || keys.ArrowRight || touch.right);
+  const hb = !menu && keys.Space, boost = !menu && (keys.ShiftLeft || keys.ShiftRight);
   const v = chassis.velocity, speed = v.length();
   chassis.quaternion.vmult(new CANNON.Vec3(-1, 0, 0), fwdW); chassis.quaternion.vmult(new CANNON.Vec3(0, 0, -1), rightW); chassis.quaternion.vmult(new CANNON.Vec3(0, 1, 0), upW);
   const fs = v.dot(fwdW), vlat = v.dot(rightW);
@@ -67,16 +73,18 @@ export function drive(dt) {
   steer = damp(steer, tgt, tgt ? 7 : 11, dt);
   vehicle.setSteeringValue(steer, 0); vehicle.setSteeringValue(steer, 1);
   let eng = 0, brk = 0;
-  if (th) { if (fs < -1.5) brk = BRAKE; else eng = FWD_SIGN * ENGINE * (boost ? 1.7 : 1); }
+  const eMul = tune.power * (1 + (tune.accel - 1) * clamp(1 - speed / 45, 0, 1));   // gearbox: akselerasi terasa di kecepatan rendah
+  if (th) { if (fs < -1.5) brk = BRAKE; else eng = FWD_SIGN * ENGINE * eMul * (boost ? 1.7 : 1); }
   if (br) { if (fs > 1.5) brk = BRAKE; else if (fs > -22) eng = -FWD_SIGN * ENGINE * 0.6; }
-  if (!th && !br) brk = 6;
+  if (!th && !br) brk = menu ? BRAKE : 6;
   vehicle.applyEngineForce(0, 0); vehicle.applyEngineForce(0, 1); vehicle.applyEngineForce(eng, 2); vehicle.applyEngineForce(eng, 3);
   vehicle.setBrake(brk * 0.6, 0); vehicle.setBrake(brk * 0.6, 1);
   const rb = hb ? BRAKE * 1.8 : brk * 0.4; vehicle.setBrake(rb, 2); vehicle.setBrake(rb, 3);
-  const rg = hb ? 0.65 : 1.7; vehicle.wheelInfos[2].frictionSlip = vehicle.wheelInfos[3].frictionSlip = rg;
-  vehicle.wheelInfos[0].frictionSlip = vehicle.wheelInfos[1].frictionSlip = 2.0;
+  const grip = 1 + (tune.down - 1) * 0.12;   // downforce aero menambah cengkeraman
+  const rg = (hb ? 0.65 : 1.7) * grip; vehicle.wheelInfos[2].frictionSlip = vehicle.wheelInfos[3].frictionSlip = rg;
+  vehicle.wheelInfos[0].frictionSlip = vehicle.wheelInfos[1].frictionSlip = 2.0 * grip;
   // hambatan udara & downforce
-  tmpV.set(-v.x * speed * 0.9, -speed * speed * 0.35, -v.z * speed * 0.9); chassis.applyForce(tmpV);
+  tmpV.set(-v.x * speed * 0.9 * tune.drag, -speed * speed * 0.35 * tune.down, -v.z * speed * 0.9 * tune.drag); chassis.applyForce(tmpV);
   // auto reset kalau terbalik
   flipT = upW.y < 0.25 && speed < 4 ? flipT + dt : 0; if (flipT > 2.5) resetCar();
   // status HUD
@@ -87,9 +95,15 @@ export function drive(dt) {
   // asap & jejak ban
   for (const i of [2, 3]) { const w = vehicle.wheelInfos[i]; fx.rear[i - 2] = w.isInContact ? w.raycastResult.hitPointWorld : null; }
   fx.th = !!th; fx.br = !!br; fx.hb = !!hb; fx.boost = !!boost; fx.steer = steer; fx.slip = slip; fx.speed = speed;
+  fx.tips = car.tips; fx.flame = tune.flame;
+  if (menu) {   // peragaan: gas + nitro 0,9 dtk tiap 2,8 dtk, diakhiri letupan
+    demoT += dt; const on = demoT % 2.8 < 0.9;
+    if (demoPrev && !on) fxTimers.pop = 0.32;
+    demoPrev = on; fx.th = on; fx.boost = on; fx.speed = on ? 12 : 0;
+  }
   fx.vx = v.x; fx.vz = v.z; fx.fx = fwdW.x; fx.fz = fwdW.z;
   emitCarFx(fxTimers, fx, dt);
-  updateAudio(state.rpm, state.th, slip, speed);
+  updateAudio(state.rpm, menu ? 0 : state.th, slip, speed, tune.tone);
 }
 
 export function syncLocalCar() {
