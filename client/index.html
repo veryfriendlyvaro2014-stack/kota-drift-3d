@@ -22,6 +22,7 @@
   #coins small{font-size:10px;color:#ff9a4a;margin-left:2px}
   #coins.pop b{animation:coinpop .35s ease-out}
   #coins.hot{box-shadow:0 1px 0 rgba(255,154,74,.5)}
+  #coins.hot3 small{color:#ff5a3a;font-weight:700} #coins.hot3 b{color:#ffe36b;text-shadow:0 0 10px rgba(255,120,40,.8)}
   @keyframes coinpop{0%{transform:scale(1)}40%{transform:scale(1.5);color:#fff}100%{transform:scale(1)}}
   #placePrompt{left:50%;bottom:26px;transform:translateX(-50%);padding:10px 18px;font-size:15px;z-index:6;cursor:pointer;text-align:center}
   #placePrompt b{color:#ffd23d}
@@ -108,7 +109,7 @@
 <div id="toasts" aria-live="polite"></div>
 <div id="mapw" class="panel"><canvas id="mini" width="170" height="170"></canvas></div>
 <div id="speedo" class="panel">
-  <div id="coins" title="1 detik di atas 100 km/jam = 1 koin">🪙 <b id="coinN">0</b><small id="coinHint"></small></div>
+  <div id="coins" title="Di atas 100 km/jam = 1 koin per detik; di atas 200 km/jam = 3 koin per detik">🪙 <b id="coinN">0</b><small id="coinHint"></small></div>
   <div id="clock"><span id="clockIcon">🌅</span> <b id="clockTime">06:00</b><small id="clockInfo">Pagi</small></div>
   <div id="speed">0</div><small>KM/H</small><br>
   <span id="gear">N</span>

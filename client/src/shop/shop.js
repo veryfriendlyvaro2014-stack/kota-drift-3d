@@ -7,7 +7,7 @@ import { placeAt, updatePlaces } from '../world/places.js';
 import { coinSound } from '../audio.js';
 import {
   SLOTS, SLOT_BY_ID, ITEM_BY_ID, itemsOf, createSave, sanitizeSave, buy, equip, owns,
-  createEarner, earn, computeStats, estimateTopKmh, COIN_SPEED_KMH, START_COINS,
+  createEarner, earn, computeStats, estimateTopKmh, coinRate, START_COINS,
 } from '../../../shared/shop.js';
 
 /* ====================== simpanan (localStorage) ====================== */
@@ -158,16 +158,19 @@ promptEl.addEventListener('click', tryEnter);
 function setPrompt(html) { if (html === lastPrompt) return; lastPrompt = html; promptEl.hidden = !html; promptEl.innerHTML = html; }
 
 /* ====================== per frame ====================== */
-let hintOn = false;
+let hintRate = 0;
 export function updateShop(dt) {
   updatePlaces(performance.now() / 1000);
   if (!game.started || game.menu) return;
-  if (welcome) { welcome = false; toast(`🎁 Modal awal ${START_COINS} koin! Ngebut di atas 100 km/jam untuk dapat lebih banyak.`); }
+  if (welcome) { welcome = false; toast(`🎁 Modal awal ${START_COINS} koin! Ngebut di atas 100 km/jam = 1 koin/detik, di atas 200 = 3 koin/detik.`); }
   const kmh = state.speed * 3.6;
   const n = earn(earner, save, dt, kmh);
   if (n) { coinsChanged(true); coinSound(); dirty = true; }
-  const fast = kmh > COIN_SPEED_KMH;
-  if (fast !== hintOn) { hintOn = fast; coinHint.textContent = fast ? '🔥 +1 koin/detik' : ''; coinBox.classList.toggle('hot', fast); }
+  const rate = coinRate(kmh);
+  if (rate !== hintRate) {
+    hintRate = rate; coinHint.textContent = rate ? `${rate >= 3 ? '🔥🔥' : '🔥'} +${rate} koin/detik` : '';
+    coinBox.classList.toggle('hot', rate > 0); coinBox.classList.toggle('hot3', rate >= 3);
+  }
   nearPlace = placeAt(chassis.position.x, chassis.position.z);
   if (!nearPlace) setPrompt('');
   else if (kmh < MAX_ENTER_KMH) setPrompt(`Tekan <b>E</b> untuk masuk <b>${nearPlace.name}</b>`);

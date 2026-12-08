@@ -126,7 +126,7 @@ Game server berjalan di container `kota-game` (`node:22-alpine`, user non-root, 
 - Uji beban dari lokal: `npm run bots -- 5 ws://HOST/ws`.
 
 ## Koin, Toko Part & Bengkel
-- **Koin:** tiap **1 detik di atas 100 km/jam = 1 koin** (waktu terakumulasi). Jumlah koin tampil di panel kanan bawah.
+- **Koin:** di atas **100 km/jam = 1 koin per detik**, di atas **200 km/jam = 3 koin per detik** (waktu terakumulasi; tepat 100 / 200 belum dihitung). Jumlah koin tampil di panel kanan bawah.
 - **Toko Part** (gedung dengan lingkaran biru): beli part. Klik part untuk **melihatnya langsung di mobilmu** sebelum membeli; statistik sebelum/sesudah ditampilkan.
 - **Bengkel** (gedung oranye di seberang jalan): pasang atau copot part yang sudah dibeli. Mobil ditampilkan berputar (seret mouse/jari untuk memutar).
 - **Part** (26 item, harga 60-950 koin): knalpot (suara, tenaga, **api**: letupan saat lepas gas, semburan nitro, api penuh), mesin (Stage 1-3), gearbox (akselerasi / top speed), bumper depan & belakang, spoiler, side skirt, kap mesin. Part body menambah downforce (cengkeraman).
