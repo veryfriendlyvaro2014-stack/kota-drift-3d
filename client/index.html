@@ -70,6 +70,12 @@
   #raceResult li{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:9px} #raceResult li:nth-child(odd){background:rgba(255,255,255,.05)} #raceResult li.me{background:rgba(255,210,61,.18);outline:1px solid #ffd23d}
   #raceResult li span{width:28px;text-align:center;font-size:18px} #raceResult li b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #raceResult li em{font-style:normal;opacity:.75;font-size:12.5px;font-variant-numeric:tabular-nums} #raceResult li u{text-decoration:none;color:#ffd23d;font-weight:800;min-width:64px;text-align:right}
   #raceResult p{text-align:center;font-size:13px;opacity:.8;margin-top:10px}
+  .item.gated{border-color:rgba(255,154,43,.55);background:rgba(255,154,43,.06)}
+  .unlock-row{display:flex;gap:6px;margin-top:6px}
+  .unlock-row input{flex:1;min-width:0;padding:7px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(12,16,24,.7);color:var(--fg);font-size:13px;user-select:text;-webkit-user-select:text;touch-action:manipulation}
+  .unlock-row input:focus{outline:2px solid var(--k);outline-offset:1px}
+  .unlock-row button{padding:7px 12px !important;font-size:12px !important}
+  .unlock-msg{display:block;min-height:15px;margin-top:4px;font-size:11.5px} .unlock-msg.ok{color:#7ef0b0} .unlock-msg.bad{color:#ff9a90}
   #gear{display:inline-block;margin-top:6px;padding:2px 12px;border-radius:8px;background:var(--acc);font-weight:700;font-size:18px}
   #bar{height:5px;margin-top:8px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
   #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3dd6ff,#ffd23d,#ff4d3d)}

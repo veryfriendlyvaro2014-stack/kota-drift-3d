@@ -1,5 +1,6 @@
 import { MSG, CAR_BYTES, PROP_BYTES, MAX_PROP_ID, readCar, readProp, encodeSnapshot } from '../../shared/protocol.js';
 import { RaceDirector } from './race.js';
+import { UnlockBook, AttemptLimiter } from './unlock.js';
 import {
   PROTOCOL_VERSION, MAX_PLAYERS, TICK_HZ, PING_INTERVAL_MS, IDLE_KICK_MS, PROP_STALE_MS,
   CITY_LIMIT, MAX_SPEED, NAME_MAX, CAR_COLORS,
@@ -24,8 +25,10 @@ export function cleanName(name, id) {
 }
 
 export class Room {
-  constructor({ log = console.log, timers = true, clock = Date.now } = {}) {
+  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '' } = {}) {
     this.log = log;
+    this.unlockBook = unlock instanceof UnlockBook ? unlock : new UnlockBook(unlock);   // kode dari env UNLOCK_CODES (bukan dari repo)
+    this.unlockLimit = new AttemptLimiter({ max: 10, windowMs: 10 * 60 * 1000 });        // cegah tebak kode: 10 percobaan / 10 menit / IP
     this.clock = clock;           // jam dinding (ms epoch); disuntikkan agar balapan bisa dites tanpa menunggu menit sungguhan
     this.race = new RaceDirector();
     this.conns = new Set();
@@ -83,6 +86,7 @@ export class Room {
         this.send(c, { t: 'pong', c: m.c, s: now() });
         if (c.player && Number.isFinite(m.r)) c.player.rtt = Math.max(0, Math.min(9999, Math.round(m.r)));
         return;
+      case 'unlock': return this.onUnlock(c, m);
       case 'race-join': if (c.player) this.runRace(this.race.join(c.player.id, this.clock(), c.player.name)); return;
       case 'claim': if (c.player) this.claim(c.player, m.ids); return;
       case 'release': if (c.player) this.release(c.player, m.ids); return;
@@ -150,7 +154,7 @@ export class Room {
     if (tele) p.tp = 0;
     p.bad = 0;
     p.bytes = new Uint8Array(data.subarray(1, 1 + CAR_BYTES));
-    p.t = t; p.last = { x: s.x, y: s.y, z: s.z }; p.lastAt = t;
+    p.t = t; p.last = { x: s.x, y: s.y, z: s.z }; p.lastAt = t; p.lastV = Math.hypot(s.vx, s.vy, s.vz);
     this.runRace(this.race.position(p.id, s.x, s.z, this.clock()));
   }
 
@@ -163,7 +167,10 @@ export class Room {
       // dt dibatasi 0,5 s: fisika client ikut berhenti saat tab tak aktif, jadi jeda panjang
       // tidak pernah berarti lompatan jauh yang sah
       const dt = Math.min(0.5, Math.max(0.1, (t - p.lastAt) / 1000));
-      if (Math.hypot(s.x - p.last.x, s.y - p.last.y, s.z - p.last.z) > MAX_SPEED * dt * 1.5 + 3) return false;
+      // batas lompatan mengikuti kecepatan yang dilaporkan (yang lebih besar dari update ini / sebelumnya), bukan MAX_SPEED penuh:
+      // MAX_SPEED tinggi (Knalpot Tank) tidak boleh melonggarkan deteksi teleport untuk mobil yang melaju pelan
+      const basis = Math.min(MAX_SPEED, Math.max(40, Math.max(Math.hypot(s.vx, s.vy, s.vz), p.lastV || 0) * 1.5 + 20));
+      if (Math.hypot(s.x - p.last.x, s.y - p.last.y, s.z - p.last.z) > basis * dt * 1.5 + 3) return false;
     }
     return true;
   }
@@ -230,6 +237,17 @@ export class Room {
   }
 
   /* ---------- loop ---------- */
+  /* ---------- kode akses part ---------- */
+  // Server hanya memverifikasi kode dan menyebut part mana yang dibuka; membeli tetap butuh koin (disimpan client).
+  // Teks kode tidak pernah dicatat di log.
+  onUnlock(c, m) {
+    if (!this.unlockLimit.allow(c.ip, this.clock())) return this.send(c, { t: 'unlock', ok: false, reason: 'slow' });
+    const item = this.unlockBook.check(m.code);
+    if (!item) { this.log(`unlock gagal dari ${c.ip}`); return this.send(c, { t: 'unlock', ok: false, reason: 'invalid' }); }
+    this.log(`unlock ${item} oleh ${c.player ? c.player.name : c.ip}`);
+    this.send(c, { t: 'unlock', ok: true, item });
+  }
+
   /* ---------- balapan berkala ---------- */
   // events dari RaceDirector: { ids: array id | null (semua), msg, tp }
   runRace(events) {

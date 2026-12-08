@@ -9,6 +9,7 @@ const black = new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.55,
 const chrome = new THREE.MeshStandardMaterial({ color: 0xdfe3ea, roughness: 0.15, metalness: 1 });
 const burnt = new THREE.MeshStandardMaterial({ color: 0x59606b, roughness: 0.32, metalness: 1 });
 const titan = new THREE.MeshStandardMaterial({ color: 0x7f8ea3, roughness: 0.28, metalness: 1 });
+const olive = new THREE.MeshStandardMaterial({ color: 0x4b5320, roughness: 0.55, metalness: 0.7 });
 const hot = new THREE.MeshStandardMaterial({ color: 0x331100, emissive: 0xff5a14, emissiveIntensity: 2.2 });
 const glow = new THREE.MeshStandardMaterial({ color: 0x110505, emissive: 0xff1a1a, emissiveIntensity: 2 });
 const lampW = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d4, emissiveIntensity: 1.6 });
@@ -29,6 +30,7 @@ export const EXHAUST_POINTS = {
   'ex-racing': [[2.58, -0.03, -0.52], [2.58, -0.03, 0.52]],
   'ex-titan': [[2.64, -0.02, -0.5], [2.64, -0.02, 0.5]],
   'ex-hyper': [[2.74, 0.0, -0.45], [2.74, 0.0, 0.45]],
+  'ex-tank': [[3.02, 0.03, -0.5], [3.02, 0.03, 0.5]],
 };
 export const exhaustPoints = (id) => EXHAUST_POINTS[id] || EXHAUST_POINTS['ex-stock'];
 
@@ -40,6 +42,11 @@ const BUILDERS = {
   'ex-racing': () => both((s) => [pipe(0.125, 0.55, burnt, 2.3, -0.18, s * 0.52), pipe(0.09, 0.06, black, 2.58, -0.18, s * 0.52), pipe(0.13, 0.05, titan, 2.12, -0.18, s * 0.52)]),
   'ex-titan': () => both((s) => [pipe(0.14, 0.62, titan, 2.32, -0.17, s * 0.5), pipe(0.15, 0.05, burnt, 2.58, -0.17, s * 0.5), pipe(0.1, 0.05, hot, 2.62, -0.17, s * 0.5)]),
   'ex-hyper': () => both((s) => [pipe(0.17, 0.72, burnt, 2.38, -0.15, s * 0.45), pipe(0.19, 0.06, titan, 2.66, -0.15, s * 0.45), pipe(0.12, 0.05, hot, 2.71, -0.15, s * 0.45), box(0.5, 0.06, 0.18, carbon, 2.25, -0.3, s * 0.45)]),
+  // laras meriam raksasa hijau zaitun dengan flens, moncong, dan bara menyala di dalamnya
+  'ex-tank': () => both((s) => [
+    pipe(0.2, 1.05, olive, 2.5, -0.12, s * 0.5), pipe(0.25, 0.14, burnt, 2.05, -0.12, s * 0.5), pipe(0.25, 0.12, burnt, 2.55, -0.12, s * 0.5),
+    pipe(0.26, 0.1, burnt, 2.98, -0.12, s * 0.5), pipe(0.15, 0.07, hot, 3.04, -0.12, s * 0.5), box(0.7, 0.07, 0.34, black, 2.2, -0.31, s * 0.5),
+  ]),
   /* ---- bumper depan ---- */
   'fr-sport': (paint) => [
     box(0.28, 0.2, 1.92, paint, -2.12, -0.17, 0), box(0.46, 0.04, 1.96, black, -2.16, -0.3, 0),

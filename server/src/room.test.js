@@ -76,7 +76,7 @@ test('state mobil diteruskan lewat snapshot; teleport & kecepatan mustahil ditol
   assert.equal(got[0].s.x, 45);
 
   a.bin(encodeCarMsg(car(250, 26)));                 // lompat 205 m dalam sekejap
-  a.bin(encodeCarMsg(car(46, 26, { vx: 200 })));    // 200 m/s
+  a.bin(encodeCarMsg(car(46, 26, { vx: 300, vz: 300 })));    // 424 m/s: di atas MAX_SPEED
   a.bin(encodeCarMsg(car(999, 26)));                 // di luar kota
   assert.equal(room.players.get(id(a)).last.x, 45);
   assert.equal(room.players.get(id(a)).bad, 3);

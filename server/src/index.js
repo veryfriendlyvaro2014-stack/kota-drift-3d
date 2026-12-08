@@ -12,7 +12,8 @@ const fatal = (kind) => (err) => { console.error(new Date().toISOString(), `[FAT
 process.on('uncaughtException', fatal('uncaughtException'));
 process.on('unhandledRejection', fatal('unhandledRejection'));
 
-const room = new Room({ log });
+const room = new Room({ log, unlock: process.env.UNLOCK_CODES });
+log(`kode akses terpasang: ${room.unlockBook.size}`);   // jumlahnya saja; isi kode tidak dicatat
 
 const server = http.createServer((req, res) => {
   if (req.url === '/health' || req.url === '/ws/health') {
