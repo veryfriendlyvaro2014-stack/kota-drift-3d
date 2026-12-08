@@ -4,28 +4,29 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { $ } from './util.js';
+import { view, onViewChange } from './viewport.js';
 
 export const canvas = $('c');
 export const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 export const maxPR = Math.min(window.devicePixelRatio || 1, 1.75);
 export const quality = { pr: maxPR };
 renderer.setPixelRatio(quality.pr);
-renderer.setSize(innerWidth, innerHeight, false);
+renderer.setSize(view.w, view.h, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.6;
 
 export const scene = new THREE.Scene();
-export const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 3000);
+export const camera = new THREE.PerspectiveCamera(62, view.w / view.h, 0.5, 3000);
 camera.position.set(60, 6, 40);
 
-const rt = new THREE.WebGLRenderTarget(innerWidth * quality.pr, innerHeight * quality.pr, { type: THREE.HalfFloatType, samples: 4 });
+const rt = new THREE.WebGLRenderTarget(view.w * quality.pr, view.h * quality.pr, { type: THREE.HalfFloatType, samples: 4 });
 export const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(quality.pr);
-composer.setSize(innerWidth, innerHeight);
+composer.setSize(view.w, view.h);
 composer.addPass(new RenderPass(scene, camera));
-export const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.65, 0.88);
+export const bloom = new UnrealBloomPass(new THREE.Vector2(view.w, view.h), 0.5, 0.65, 0.88);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -34,14 +35,14 @@ export const onResize = (fn) => resizeHooks.push(fn);
 export function applyResize() {
   const pr = quality.pr;
   renderer.setPixelRatio(pr);
-  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.setSize(view.w, view.h, false);
   composer.setPixelRatio(pr);
-  composer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight;
+  composer.setSize(view.w, view.h);
+  camera.aspect = view.w / view.h;
   camera.updateProjectionMatrix();
   for (const fn of resizeHooks) fn();
 }
-addEventListener('resize', applyResize);
+onViewChange(applyResize);   // viewport.js mengukur ulang (termasuk putaran HP) lalu memanggil ini
 
 // kualitas adaptif: turunkan resolusi bila rata-rata frame terlalu lambat
 export function adaptQuality(avg) {

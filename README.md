@@ -176,3 +176,10 @@ Memperbesar peta bukan sekadar menambah blok; dua hal dioptimalkan supaya tetap 
 - **Render:** geometri dinding gedung digabung per material (satu mesh per fasad + satu untuk atap) dan alas blok di-*instance*. Draw call turun dari 344 (peta 7x7) menjadi ±70 pada peta 11x11.
 - **Fisika:** broadphase memproses semua benda statis tiap langkah dengan biaya kuadratik (peta baru tanpa optimasi: 39 ms/langkah, peta lama 4,7 ms). Benda statis kini di-*stream* (`shared/spatial.js`): hanya yang berada di 3x3 sel (60 m) di sekitar mobil yang ada di dunia fisika (±160 benda dari 1750). Aman karena mobil hanya bergerak ≤14 m per frame; tabrakan tetap diuji pada 1000 km/jam di sudut peta terjauh dan semua tembok. Area plaza (tempat props dinamis) selalu aktif.
 - Versi protokol dinaikkan ke 2: client lama yang belum memuat ulang ditolak dengan pesan "Muat ulang halaman" (bukan salah posisi di peta lama).
+
+## Bermain di HP
+Game otomatis tampil **mendatar** di HP dan HUD-nya diringkas:
+- **Kunci layar mendatar:** saat tombol MULAI ditekan, game meminta layar penuh dan mengunci orientasi mendatar (Android Chrome mendukungnya; butuh gestur sentuh, makanya dilakukan di tombol MULAI).
+- **Cadangan bila kunci ditolak/tidak didukung** (iPhone, tab bawaan aplikasi lain): seluruh tampilan diputar 90° lewat CSS sehingga game tetap mendatar saat HP dipegang tegak; putar HP dan game langsung kembali normal. Saat mengetik nama, tampilan tidak ikut berputar walau papan ketik mengecilkan layar.
+- **HUD ringkas** untuk layar pendek (tinggi <= 520 px): minimap kecil di kiri atas, speedometer/koin/jam ringkas di kanan atas, tombol kontrol 58 px di sudut bawah, panel toko di sisi kanan dengan tab satu baris, banner balapan dan hasil diperkecil. Daftar pemain disembunyikan di layar pendek.
+- Logika keputusannya murni dan dites (`shared/viewport.js`); modul client: `client/src/core/viewport.js`. Tambahkan `?touch=1` di URL untuk memaksa mode sentuh (menguji tata letak HP di desktop).

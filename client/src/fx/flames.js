@@ -1,3 +1,4 @@
+import { view } from '../core/viewport.js';
 import * as THREE from 'three';
 import { scene, quality, onResize } from '../core/renderer.js';
 import { rr } from '../core/util.js';
@@ -12,11 +13,11 @@ const dyn = (a, n) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDraw
 geo.setAttribute('position', dyn(pos, 3)); geo.setAttribute('aSize', dyn(size, 1)); geo.setAttribute('aK', dyn(kArr, 1)); geo.setAttribute('aKind', dyn(kind, 1));
 const mat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  uniforms: { uMap: { value: radialTex }, uScale: { value: innerHeight * quality.pr * 0.5 } },
+  uniforms: { uMap: { value: radialTex }, uScale: { value: view.h * quality.pr * 0.5 } },
   vertexShader: 'attribute float aSize; attribute float aK; attribute float aKind; varying float vK; varying float vKind; uniform float uScale; void main(){ vK=aK; vKind=aKind; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=aSize*uScale/max(-mv.z,0.1); gl_Position=projectionMatrix*mv; }',
   fragmentShader: 'uniform sampler2D uMap; varying float vK; varying float vKind; void main(){ float a=texture2D(uMap,gl_PointCoord).a; vec3 hot=vec3(1.0,0.95,0.7), mid=vec3(1.0,0.45,0.08), cool=vec3(0.9,0.12,0.02); vec3 c = vK>0.6 ? mix(mid,hot,(vK-0.6)/0.4) : mix(cool,mid,vK/0.6); c = mix(c, vec3(0.35,0.6,1.0), vKind*0.75*smoothstep(0.55,1.0,vK)); gl_FragColor=vec4(c*2.6, a*vK); }',
 });
-onResize(() => { mat.uniforms.uScale.value = innerHeight * quality.pr * 0.5; });
+onResize(() => { mat.uniforms.uScale.value = view.h * quality.pr * 0.5; });
 const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; scene.add(pts);
 let cur = 0;
 
