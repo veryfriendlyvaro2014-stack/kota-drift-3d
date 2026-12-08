@@ -114,3 +114,13 @@ mkdir -p /opt/web/logs && touch /opt/web/logs/client-errors.log
 #   - ./logs/client-errors.log:/var/log/nginx/client-errors.log
 ```
 `nginx.conf` divalidasi dengan `nginx -t` di CI sebelum deploy.
+
+## Deploy multiplayer di VPS
+Game server berjalan di container `kota-game` (`node:22-alpine`, user non-root, read-only, 256 MB, tanpa port publik). nginx meneruskan `/ws` ke `game:3001`, sehingga multiplayer lewat port 80 yang sama.
+
+- Kode ada di `/opt/web/app` (`server/`, `shared/`, `node_modules/ws`), dikirim otomatis oleh CI dan container di-restart hanya jika kode berubah.
+- Tanpa game server, nginx tetap hidup: `/ws/health` menjawab 502/504 dan client main solo sambil mencatat diagnosanya.
+- Batas: 10 pemain per room, 10 koneksi WebSocket per IP (nginx).
+- Setup sekali di VPS: servis `game` di `docker-compose.yml` (image `node:22-alpine`, `working_dir: /app`, `command: node server/src/index.js`, volume `./app:/app:ro`) dan izin sudo terbatas untuk user deploy: `docker restart web` dan `docker restart kota-game`.
+- Cek: `curl http://HOST/ws/health` -> `{"ok":true,"players":N,...}`; log: `docker logs kota-game`.
+- Uji beban dari lokal: `npm run bots -- 5 ws://HOST/ws`.
