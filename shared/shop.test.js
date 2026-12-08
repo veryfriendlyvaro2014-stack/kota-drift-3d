@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ITEMS, SLOTS, ITEM_BY_ID, itemsOf, createSave, sanitizeSave, buy, equip, owns,
-  createEarner, earn, computeStats, estimateTopKmh, COIN_SPEED_KMH,
+  createEarner, earn, computeStats, estimateTopKmh, COIN_SPEED_KMH, START_COINS, SAVE_VERSION,
 } from './shop.js';
 
 test('katalog: id unik, slot valid, harga bulat, part bawaan gratis', () => {
@@ -23,8 +23,35 @@ test('katalog: id unik, slot valid, harga bulat, part bawaan gratis', () => {
   assert.ok(new Set(ITEMS.map((i) => i.price)).size > 10);
 });
 
+test('modal awal: save baru mulai dengan 100 koin', () => {
+  assert.equal(START_COINS, 100);
+  const s = createSave();
+  assert.equal(s.coins, 100);
+  assert.equal(s.total, 0);
+  assert.equal(s.v, SAVE_VERSION);
+  assert.equal(sanitizeSave(null).coins, 100);          // belum ada data tersimpan
+  assert.equal(sanitizeSave('rusak').coins, 100);
+  // cukup untuk satu part murah, tidak cukup untuk yang mahal
+  assert.deepEqual(buy(s, 'ex-sport'), { ok: true });
+  assert.equal(s.coins, 40);
+  assert.equal(buy(createSave(), 'en-3').reason, 'poor');
+});
+
+test('migrasi: pemain lama (save v1) dapat bonus 100 koin sekali saja', () => {
+  const v1 = { v: 1, coins: 37, total: 37, owned: ['ex-sport'], equipped: { exhaust: 'ex-sport' } };
+  const m = sanitizeSave(v1);
+  assert.equal(m.coins, 137);
+  assert.equal(m.total, 37);                             // bonus bukan hasil ngebut
+  assert.equal(m.v, SAVE_VERSION);
+  assert.equal(m.equipped.exhaust, 'ex-sport');         // part lama tetap
+  const again = sanitizeSave(m);                         // dimuat ulang: tidak dapat bonus lagi
+  assert.equal(again.coins, 137);
+  assert.equal(sanitizeSave({ coins: 50 }).coins, 150); // tanpa versi = save lama
+  assert.equal(sanitizeSave({ v: 2, coins: 50 }).coins, 50);
+});
+
 test('koin: 1 detik di atas 100 km/jam = 1 koin, di bawah itu tidak', () => {
-  const save = createSave(), e = createEarner();
+  const save = createSave(), e = createEarner(); save.coins = 0;
   let got = 0;
   for (let i = 0; i < 60; i++) got += earn(e, save, 1 / 60, 150);         // tepat 1 detik di 150 km/h
   assert.equal(got, 1);
@@ -38,13 +65,13 @@ test('koin: 1 detik di atas 100 km/jam = 1 koin, di bawah itu tidak', () => {
 });
 
 test('koin: detik di atas 100 terakumulasi walau terputus-putus', () => {
-  const save = createSave(), e = createEarner();
+  const save = createSave(), e = createEarner(); save.coins = 0;
   for (let r = 0; r < 4; r++) { for (let i = 0; i < 30; i++) earn(e, save, 1 / 60, 140); for (let i = 0; i < 120; i++) earn(e, save, 1 / 60, 60); }
   assert.equal(save.coins, 2);   // 4 x 0,5 detik
 });
 
 test('koin: dt tidak valid atau terlalu besar tidak menghasilkan koin berlebih', () => {
-  const save = createSave(), e = createEarner();
+  const save = createSave(), e = createEarner(); save.coins = 0;
   assert.equal(earn(e, save, 0, 200), 0);
   assert.equal(earn(e, save, -1, 200), 0);
   assert.equal(earn(e, save, NaN, 200), 0);
@@ -98,7 +125,7 @@ test('sanitize: data rusak/curang dibersihkan, part bawaan selalu ada', () => {
   assert.deepEqual(sanitizeSave(null), createSave());
   assert.deepEqual(sanitizeSave('x'), createSave());
   const dirty = sanitizeSave({
-    coins: -5, total: 'abc', owned: ['ex-racing', 'palsu', 42, 'ex-racing'], equipped: { exhaust: 'en-3', engine: 'en-1', front: 'fr-sport', spoiler: null },
+    v: 2, coins: -5, total: 'abc', owned: ['ex-racing', 'palsu', 42, 'ex-racing'], equipped: { exhaust: 'en-3', engine: 'en-1', front: 'fr-sport', spoiler: null },
   });
   assert.equal(dirty.coins, 0);
   assert.deepEqual(dirty.owned.filter((i) => i === 'ex-racing').length, 1);
@@ -107,7 +134,8 @@ test('sanitize: data rusak/curang dibersihkan, part bawaan selalu ada', () => {
   assert.equal(dirty.equipped.exhaust, 'ex-stock');   // part slot lain ditolak
   assert.equal(dirty.equipped.engine, 'en-stock');    // en-1 tidak dimiliki
   assert.equal(dirty.equipped.front, null);           // fr-sport tidak dimiliki
-  const ok = sanitizeSave({ coins: 120.9, total: 300, owned: ['en-1'], equipped: { engine: 'en-1' } });
+  const ok = sanitizeSave({ v: 2, coins: 120.9, total: 300, owned: ['en-1'], equipped: { engine: 'en-1' } });
   assert.equal(ok.coins, 120); assert.equal(ok.total, 300); assert.equal(ok.equipped.engine, 'en-1');
-  assert.equal(sanitizeSave({ coins: 5e20 }).coins, 1e9);
+  assert.equal(sanitizeSave({ v: 2, coins: 5e20 }).coins, 1e9);
+  assert.equal(sanitizeSave({ coins: 5e20 }).coins, 1e9);   // bonus migrasi tidak melewati batas atas
 });

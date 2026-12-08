@@ -7,15 +7,21 @@ import { placeAt, updatePlaces } from '../world/places.js';
 import { coinSound } from '../audio.js';
 import {
   SLOTS, SLOT_BY_ID, ITEM_BY_ID, itemsOf, createSave, sanitizeSave, buy, equip, owns,
-  createEarner, earn, computeStats, estimateTopKmh, COIN_SPEED_KMH,
+  createEarner, earn, computeStats, estimateTopKmh, COIN_SPEED_KMH, START_COINS,
 } from '../../../shared/shop.js';
 
 /* ====================== simpanan (localStorage) ====================== */
 const KEY = 'kd-save-v1';
-const load = () => { try { return sanitizeSave(JSON.parse(localStorage.getItem(KEY))); } catch { return createSave(); } };
+let welcome = false;   // true bila ini save baru / save lama yang baru dapat modal awal
+const load = () => {
+  let raw = null; try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* data rusak: mulai baru */ }
+  welcome = !raw || !(raw.v >= 2);
+  return sanitizeSave(raw);
+};
 let save = load(), dirty = false, lastSave = 0;
 const earner = createEarner();
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* mode privat: abaikan */ } dirty = false; lastSave = performance.now(); }
+persist();   // simpan segera: save lama sudah bermigrasi, bonus tidak boleh diberikan lagi saat reload
 addEventListener('pagehide', () => { if (dirty) persist(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty) persist(); });
 
@@ -156,6 +162,7 @@ let hintOn = false;
 export function updateShop(dt) {
   updatePlaces(performance.now() / 1000);
   if (!game.started || game.menu) return;
+  if (welcome) { welcome = false; toast(`🎁 Modal awal ${START_COINS} koin! Ngebut di atas 100 km/jam untuk dapat lebih banyak.`); }
   const kmh = state.speed * 3.6;
   const n = earn(earner, save, dt, kmh);
   if (n) { coinsChanged(true); coinSound(); dirty = true; }
