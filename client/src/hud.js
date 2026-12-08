@@ -2,6 +2,7 @@ import { $ } from './core/util.js';
 import { adaptQuality } from './core/renderer.js';
 import { blocksInfo } from './world/city.js';
 import { WALL } from './world/layout.js';
+import { RACE } from '../../shared/race.js';
 import { chassis, fwdW, state } from './car/localCar.js';
 import { remotes } from './net/multiplayer.js';
 import { colorHex } from './car/remoteCar.js';
@@ -20,6 +21,11 @@ export function drawMini() {
   }
   c.strokeStyle = '#8791a0'; c.lineWidth = 2 / sc;
   c.strokeRect(-WALL, -WALL, WALL * 2, WALL * 2);
+  // lintasan balapan: garis kuning, titik hijau = start, merah = finish
+  c.strokeStyle = '#ffd23d'; c.lineWidth = 3 / sc; c.beginPath(); c.moveTo(RACE.START_X, RACE.TRACK_Z); c.lineTo(RACE.FINISH_X, RACE.TRACK_Z); c.stroke();
+  c.fillStyle = '#3ddc84'; c.beginPath(); c.arc(RACE.START_X, RACE.TRACK_Z, 6 / sc, 0, 7); c.fill();
+  c.fillStyle = '#ff4d3d'; c.beginPath(); c.arc(RACE.FINISH_X, RACE.TRACK_Z, 6 / sc, 0, 7); c.fill();
+  c.lineWidth = 2 / sc; c.strokeStyle = '#8791a0';
   // pemain lain
   c.lineWidth = 1.5 / sc; c.strokeStyle = '#05070b';
   for (const r of remotes.values()) {
