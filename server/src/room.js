@@ -1,4 +1,5 @@
 import { MSG, CAR_BYTES, PROP_BYTES, MAX_PROP_ID, readCar, readProp, encodeSnapshot } from '../../shared/protocol.js';
+import { RaceDirector } from './race.js';
 import {
   PROTOCOL_VERSION, MAX_PLAYERS, TICK_HZ, PING_INTERVAL_MS, IDLE_KICK_MS, PROP_STALE_MS,
   CITY_LIMIT, MAX_SPEED, NAME_MAX, CAR_COLORS,
@@ -10,6 +11,7 @@ const KICK_MSG_PER_SEC = 400;        // di atas ini koneksi diputus
 const KICK_BAD_UPDATES = 40;         // ~2 detik update mobil tidak valid berturut-turut
 const MAX_BUFFERED = 256 * 1024;     // klien lambat: lewati snapshot daripada menumpuk
 const PROP_LIMIT = CITY_LIMIT * 2;   // props bisa terlempar melewati tembok
+const TP_WINDOW_MS = 6000;           // token teleport dari server berlaku sekian ms (cukup untuk 1 update berflag reset)
 
 const t0 = performance.now();
 export const now = () => Math.round(performance.now() - t0);
@@ -22,8 +24,10 @@ export function cleanName(name, id) {
 }
 
 export class Room {
-  constructor({ log = console.log, timers = true } = {}) {
+  constructor({ log = console.log, timers = true, clock = Date.now } = {}) {
     this.log = log;
+    this.clock = clock;           // jam dinding (ms epoch); disuntikkan agar balapan bisa dites tanpa menunggu menit sungguhan
+    this.race = new RaceDirector();
     this.conns = new Set();
     this.players = new Map();     // id → player
     this.props = new Map();       // id → { id, owner, bytes, s, t }
@@ -79,6 +83,7 @@ export class Room {
         this.send(c, { t: 'pong', c: m.c, s: now() });
         if (c.player && Number.isFinite(m.r)) c.player.rtt = Math.max(0, Math.min(9999, Math.round(m.r)));
         return;
+      case 'race-join': if (c.player) this.runRace(this.race.join(c.player.id, this.clock(), c.player.name)); return;
       case 'claim': if (c.player) this.claim(c.player, m.ids); return;
       case 'release': if (c.player) this.release(c.player, m.ids); return;
     }
@@ -95,7 +100,7 @@ export class Room {
     const p = { id, slot, conn: c, name: cleanName(m.name, id), color, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
     const others = [...this.players.values()].map(publicInfo);
     c.player = p; this.players.set(id, p);
-    this.send(c, { t: 'welcome', id, slot, s: now(), players: others, props: this.propsSnapshot() });
+    this.send(c, { t: 'welcome', id, slot, s: now(), players: others, props: this.propsSnapshot(), rn: this.race.msToNext(this.clock()) });
     this.broadcast({ t: 'join', p: publicInfo(p) }, p);
     this.broadcastLobby();
     this.log(`join #${id} "${p.name}" slot ${slot} dari ${c.ip} (${this.players.size}/${MAX_PLAYERS})`);
@@ -117,6 +122,7 @@ export class Room {
     if (!p) return;
     c.player = null;
     this.players.delete(p.id);
+    this.race.leave(p.id, this.clock());
     const ids = [];
     for (const pr of this.props.values()) if (pr.owner === p.id) { pr.owner = 0; ids.push(pr.id); }
     if (ids.length) this.broadcast({ t: 'own', o: 0, ids, s: this.propStates(ids) });
@@ -134,20 +140,25 @@ export class Room {
 
   onCar(p, dv, data) {
     const s = readCar(dv, 1), t = now();
-    if (!this.validCar(p, s, t)) {
+    // teleport sah hanya bila server baru saja memerintahkannya (balapan) DAN client menandai reset;
+    // flag reset saja tidak cukup, jadi tidak bisa dipakai melompat ke garis finish
+    const tele = !!(s.reset && p.tp && t < p.tp);
+    if (!this.validCar(p, s, t, tele)) {
       if (++p.bad > KICK_BAD_UPDATES) this.kick(p.conn, 'posisi tidak valid');
       return;
     }
+    if (tele) p.tp = 0;
     p.bad = 0;
     p.bytes = new Uint8Array(data.subarray(1, 1 + CAR_BYTES));
     p.t = t; p.last = { x: s.x, y: s.y, z: s.z }; p.lastAt = t;
+    this.runRace(this.race.position(p.id, s.x, s.z, this.clock()));
   }
 
-  validCar(p, s, t) {
+  validCar(p, s, t, tele = false) {
     if (!finite(s.x, s.y, s.z, s.vx, s.vy, s.vz)) return false;
     if (Math.abs(s.x) > CITY_LIMIT || Math.abs(s.z) > CITY_LIMIT || s.y < -20 || s.y > 300) return false;
     if (Math.hypot(s.vx, s.vy, s.vz) > MAX_SPEED) return false;
-    if (p.last) {
+    if (p.last && !tele) {
       // teleport: jarak antar update tidak boleh melebihi kecepatan maksimum (+ kelonggaran reset).
       // dt dibatasi 0,5 s: fisika client ikut berhenti saat tab tak aktif, jadi jeda panjang
       // tidak pernah berarti lompatan jauh yang sah
@@ -219,7 +230,22 @@ export class Room {
   }
 
   /* ---------- loop ---------- */
+  /* ---------- balapan berkala ---------- */
+  // events dari RaceDirector: { ids: array id | null (semua), msg, tp }
+  runRace(events) {
+    for (const ev of events) {
+      const targets = ev.ids ? ev.ids.map((id) => this.players.get(id)).filter(Boolean) : [...this.players.values()];
+      const s = JSON.stringify(ev.msg);
+      for (const p of targets) {
+        if (ev.tp) p.tp = now() + TP_WINDOW_MS;
+        if (p.conn.ws.readyState === 1) p.conn.ws.send(s);
+      }
+      if (ev.msg.e === 'open' || ev.msg.e === 'result' || ev.msg.e === 'cancel' || ev.msg.e === 'grid') this.log(`balapan: ${ev.msg.e}${ev.msg.ranking ? ' ' + ev.msg.ranking.map((r) => `${r.rank}:${r.name}`).join(' ') : ''}`);
+    }
+  }
+
   tick() {
+    this.runRace(this.race.update(this.clock(), this.players));
     if (!this.players.size) { this.dirtyProps.clear(); return; }
     const cars = [], props = [];
     for (const p of this.players.values()) if (p.bytes) cars.push({ id: p.id, t: p.t, bytes: p.bytes });
@@ -236,7 +262,7 @@ export class Room {
   housekeeping() {
     const t = Date.now();
     for (const c of this.conns) if (t - c.lastMsg > IDLE_KICK_MS) { this.log(`timeout ${c.player ? c.player.name : c.ip}`); c.ws.terminate(); }
-    if (this.players.size) this.broadcast({ t: 'pings', p: [...this.players.values()].map((p) => [p.id, p.rtt]) });
+    if (this.players.size) this.broadcast({ t: 'pings', p: [...this.players.values()].map((p) => [p.id, p.rtt]), rn: this.race.msToNext(this.clock()) });
   }
 }
 

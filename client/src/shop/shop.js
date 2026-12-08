@@ -153,7 +153,7 @@ listEl.addEventListener('click', (e) => {
 /* ====================== zona masuk ====================== */
 let lastPrompt = '', nearPlace = null;
 const MAX_ENTER_KMH = 25;
-function tryEnter() { if (nearPlace && state.speed * 3.6 < MAX_ENTER_KMH) open(nearPlace.kind); }
+function tryEnter() { if (!game.raceActive && nearPlace && state.speed * 3.6 < MAX_ENTER_KMH) open(nearPlace.kind); }
 promptEl.addEventListener('click', tryEnter);
 function setPrompt(html) { if (html === lastPrompt) return; lastPrompt = html; promptEl.hidden = !html; promptEl.innerHTML = html; }
 
@@ -171,11 +171,17 @@ export function updateShop(dt) {
     hintRate = rate; coinHint.textContent = rate ? `${rate >= 3 ? '🔥🔥' : '🔥'} +${rate} koin/detik` : '';
     coinBox.classList.toggle('hot', rate > 0); coinBox.classList.toggle('hot3', rate >= 3);
   }
-  nearPlace = placeAt(chassis.position.x, chassis.position.z);
+  nearPlace = game.raceActive ? null : placeAt(chassis.position.x, chassis.position.z);   // saat balapan toko tidak bisa dimasuki
   if (!nearPlace) setPrompt('');
   else if (kmh < MAX_ENTER_KMH) setPrompt(`Tekan <b>E</b> untuk masuk <b>${nearPlace.name}</b>`);
   else setPrompt(`Pelankan mobil (&lt; ${MAX_ENTER_KMH} km/h) untuk masuk <b>${nearPlace.name}</b>`);
   if (dirty && performance.now() - lastSave > 3000) persist();
+}
+
+// hadiah dari luar toko (mis. balapan): tambah koin, simpan, dan beri umpan balik
+export function awardCoins(n) {
+  if (!(n > 0)) return;
+  save.coins += Math.floor(n); dirty = true; coinsChanged(true); coinSound(); persist();
 }
 
 export const shop = { get save() { return save; }, open, close, tick: updateShop };

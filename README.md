@@ -21,6 +21,7 @@ Game balap/drift 3D yang berjalan langsung di browser, dibuat dengan **Three.js*
 | `Shift` | Nitro |
 | `R` | Reset mobil |
 | `C` | Ganti kamera (dekat / jauh / kokpit) |
+| `Y` / `N` | Ikut / lewati undangan balapan |
 | `E` | Masuk Toko Part / Bengkel (saat berada di lingkaran bercahaya, kecepatan < 25 km/jam) |
 
 ## Menjalankan (development)
@@ -132,3 +133,17 @@ Game server berjalan di container `kota-game` (`node:22-alpine`, user non-root, 
 - **Part** (26 item, harga 60-950 koin): knalpot (suara, tenaga, **api**: letupan saat lepas gas, semburan nitro, api penuh), mesin (Stage 1-3), gearbox (akselerasi / top speed), bumper depan & belakang, spoiler, side skirt, kap mesin. Part body menambah downforce (cengkeraman).
 - Kemajuan (koin, inventori, part terpasang) disimpan di `localStorage` browser. Part belum terlihat oleh pemain lain.
 - Katalog & aturan ekonomi: `shared/shop.js` (dites di `shared/shop.test.js`).
+
+## Balapan tiap menit
+Server membuka balapan **setiap menit** (selaras jam server, jadi semua pemain sinkron):
+
+| Detik | Kejadian |
+|---|---|
+| 0-15 | Semua pemain mendapat notifikasi. Tekan `Y` (Ikut) atau `N` (Lewati). |
+| 15 | Bila peserta ≥ 2: semua peserta di-**teleport ke grid** di jalan lurus (jalan lingkar utara, ±375 m) dan hitung mundur 5 detik. Bila kurang: dibatalkan. |
+| 20 | **GO!** Balapan maksimal 30 detik; setelah juara 1 finish, yang lain punya 12 detik lagi. |
+| selesai | Papan hasil 8 detik, hadiah koin otomatis masuk, peserta dikembalikan ke posisi semula. |
+
+**Hadiah:** juara 1 = 100 koin, juara 2 = 50, juara 3 = 25, finish di luar tiga besar = 5 koin. Peserta yang **tidak finish** mendapat 0 (mencegah ikut lalu diam untuk farming koin). Minimal 2 peserta supaya tidak bisa farming sendirian.
+
+Juara ditentukan **server** dari waktu melintas garis finish (diinterpolasi antar update posisi, jadi lag tidak merugikan). Teleport ke arena memakai token sekali pakai dari server; flag `reset` dari client saja tidak cukup untuk melompat posisi. Logika: `server/src/race.js` (mesin status murni, dites) dan `shared/race.js` (konstanta).

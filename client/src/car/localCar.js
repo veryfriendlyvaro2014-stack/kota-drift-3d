@@ -62,9 +62,10 @@ const fxTimers = newFxTimers();
 const fx = { tips: null, flame: 0, onPop: () => popSound(tune.flame), th: false, br: false, hb: false, boost: false, steer: 0, slip: 0, speed: 0, vx: 0, vz: 0, fx: 0, fz: 0, rear: [null, null], exhaust: (x, y, z) => chassis.pointToWorldFrame(exPos.set(x, y, z), exWorld) };
 export function drive(dt) {
   const menu = !!game.menu;   // di toko/bengkel: mobil diam (tidak menerima input)
-  const th = !menu && (keys.KeyW || keys.ArrowUp || touch.up), br = !menu && (keys.KeyS || keys.ArrowDown || touch.down);
-  const L = !menu && (keys.KeyA || keys.ArrowLeft || touch.left), R = !menu && (keys.KeyD || keys.ArrowRight || touch.right);
-  const hb = !menu && keys.Space, boost = !menu && (keys.ShiftLeft || keys.ShiftRight);
+  const hold = menu || game.frozen;   // ditahan juga saat hitung mundur balapan
+  const th = !hold && (keys.KeyW || keys.ArrowUp || touch.up), br = !hold && (keys.KeyS || keys.ArrowDown || touch.down);
+  const L = !hold && (keys.KeyA || keys.ArrowLeft || touch.left), R = !hold && (keys.KeyD || keys.ArrowRight || touch.right);
+  const hb = !hold && keys.Space, boost = !hold && (keys.ShiftLeft || keys.ShiftRight);
   const v = chassis.velocity, speed = v.length();
   chassis.quaternion.vmult(new CANNON.Vec3(-1, 0, 0), fwdW); chassis.quaternion.vmult(new CANNON.Vec3(0, 0, -1), rightW); chassis.quaternion.vmult(new CANNON.Vec3(0, 1, 0), upW);
   const fs = v.dot(fwdW), vlat = v.dot(rightW);
@@ -76,7 +77,7 @@ export function drive(dt) {
   const eMul = tune.power * (1 + (tune.accel - 1) * clamp(1 - speed / 45, 0, 1));   // gearbox: akselerasi terasa di kecepatan rendah
   if (th) { if (fs < -1.5) brk = BRAKE; else eng = FWD_SIGN * ENGINE * eMul * (boost ? 1.7 : 1); }
   if (br) { if (fs > 1.5) brk = BRAKE; else if (fs > -22) eng = -FWD_SIGN * ENGINE * 0.6; }
-  if (!th && !br) brk = menu ? BRAKE : 6;
+  if (!th && !br) brk = hold ? BRAKE : 6;
   vehicle.applyEngineForce(0, 0); vehicle.applyEngineForce(0, 1); vehicle.applyEngineForce(eng, 2); vehicle.applyEngineForce(eng, 3);
   vehicle.setBrake(brk * 0.6, 0); vehicle.setBrake(brk * 0.6, 1);
   const rb = hb ? BRAKE * 1.8 : brk * 0.4; vehicle.setBrake(rb, 2); vehicle.setBrake(rb, 3);
@@ -103,7 +104,7 @@ export function drive(dt) {
   }
   fx.vx = v.x; fx.vz = v.z; fx.fx = fwdW.x; fx.fz = fwdW.z;
   emitCarFx(fxTimers, fx, dt);
-  updateAudio(state.rpm, menu ? 0 : state.th, slip, speed, tune.tone);
+  updateAudio(state.rpm, hold ? 0 : state.th, slip, speed, tune.tone);
 }
 
 export function syncLocalCar() {

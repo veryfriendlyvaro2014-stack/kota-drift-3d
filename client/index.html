@@ -52,6 +52,24 @@
   @media (max-width:700px){#shopui{left:8px;right:8px;top:auto;bottom:8px;width:auto;height:62vh}#placePrompt{bottom:150px}
     #shopStats{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;padding:8px 12px}#shopStats .bar{display:none}#shopStats .row span{flex:1;width:auto}#shopStats .row b{min-width:0}
     #shopTabs{flex-wrap:nowrap;overflow-x:auto}#shopTabs button{flex:none}}
+  #raceNext{left:50%;top:58px;transform:translateX(-50%);padding:5px 14px;font-size:13px;z-index:4;white-space:nowrap}
+  #raceBanner{left:50%;top:84px;transform:translateX(-50%);width:min(520px,92vw);padding:14px 18px;text-align:center;z-index:40;border-color:#ffd23d;box-shadow:0 0 30px rgba(255,210,61,.35)}
+  .rb-title{font-size:22px;font-weight:900;color:#ffd23d;letter-spacing:1px} .rb-sub{opacity:.8;font-size:13px;margin:4px 0}
+  .rb-btns{display:flex;gap:10px;justify-content:center;margin:10px 0}
+  .rb-btns button{padding:10px 24px;border-radius:10px;border:0;font:800 15px system-ui;cursor:pointer;background:#3ddc84;color:#07130b}
+  .rb-btns button.alt{background:rgba(255,255,255,.14);color:#fff}
+  .rb-btns kbd{font:inherit;opacity:.7;margin-left:6px;padding:0 6px;border-radius:5px;background:rgba(0,0,0,.25)}
+  .rb-bar{height:5px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden;margin-top:6px} .rb-bar i{display:block;height:100%;background:#ffd23d}
+  #raceCount{position:fixed;left:50%;top:32%;transform:translate(-50%,-50%);font-size:min(22vw,150px);font-weight:900;color:#fff;text-shadow:0 6px 40px rgba(0,0,0,.7);z-index:35;pointer-events:none;text-align:center;line-height:1}
+  #raceCount[hidden]{display:none} #raceCount.go{color:#3ddc84;font-size:min(16vw,110px)} #raceCount.fin{color:#ffd23d;font-size:min(10vw,64px)}
+  #raceCount small{display:block;font-size:.35em;color:#fff;margin-top:8px}
+  #raceHud{left:50%;top:14px;transform:translateX(-50%);padding:6px 18px;display:flex;gap:12px;align-items:baseline;z-index:6;font-size:16px;white-space:nowrap}
+  #raceHud[hidden]{display:none} #raceHud b{font-size:30px;color:#ffd23d} #raceHud span{opacity:.7;margin-left:-8px} #raceHud em{font-style:normal;font-variant-numeric:tabular-nums} #raceHud i{font-style:normal;font-weight:700;color:#3ddc84;font-variant-numeric:tabular-nums}
+  #raceResult{left:50%;top:50%;transform:translate(-50%,-50%);width:min(480px,92vw);padding:18px 20px;z-index:36}
+  #raceResult h3{font-size:26px;text-align:center;color:#ffd23d;margin-bottom:10px} #raceResult ol{list-style:none;padding:0;margin:0}
+  #raceResult li{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:9px} #raceResult li:nth-child(odd){background:rgba(255,255,255,.05)} #raceResult li.me{background:rgba(255,210,61,.18);outline:1px solid #ffd23d}
+  #raceResult li span{width:28px;text-align:center;font-size:18px} #raceResult li b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #raceResult li em{font-style:normal;opacity:.75;font-size:12.5px;font-variant-numeric:tabular-nums} #raceResult li u{text-decoration:none;color:#ffd23d;font-weight:800;min-width:64px;text-align:right}
+  #raceResult p{text-align:center;font-size:13px;opacity:.8;margin-top:10px}
   #gear{display:inline-block;margin-top:6px;padding:2px 12px;border-radius:8px;background:var(--acc);font-weight:700;font-size:18px}
   #bar{height:5px;margin-top:8px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
   #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3dd6ff,#ffd23d,#ff4d3d)}
@@ -101,7 +119,7 @@
   <b>A D / ← →</b> Belok &nbsp; <b>Space</b> Rem tangan (drift)<br>
   <b>Shift</b> Nitro &nbsp; <b>R</b> Reset mobil<br>
   <b>C</b> Ganti kamera &nbsp; <b>E</b> Masuk toko/bengkel<br>
-  <b>F9</b> Log error<br>
+  <b>F9</b> Log error &nbsp; <b>Y/N</b> Ikut balapan<br>
   Waktu berganti otomatis: pagi &rarr; siang &rarr; malam
 </div>
 <div id="top" class="panel"><span id="fps">-- fps</span><span id="ping"></span></div>
@@ -116,6 +134,11 @@
   <div id="bar"><i id="barfill"></i></div>
 </div>
 <div id="placePrompt" class="panel" hidden></div>
+<div id="raceNext" class="panel" hidden></div>
+<div id="raceBanner" class="panel" hidden></div>
+<div id="raceCount" hidden></div>
+<div id="raceHud" class="panel" hidden></div>
+<div id="raceResult" class="panel" hidden></div>
 <div id="shopui" class="panel" hidden>
   <header>
     <div><h2 id="shopTitle">TOKO PART</h2><small id="shopSub"></small></div>
