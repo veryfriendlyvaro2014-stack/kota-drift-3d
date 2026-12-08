@@ -5,6 +5,8 @@
 //   15 dtk     bila peserta >= MIN_RACERS: semua peserta di-teleport ke grid, hitung mundur 5 dtk
 //   20 dtk     GO! balapan di jalan lurus (maks 30 dtk; setelah juara 1 finish, sisanya diberi waktu tambahan)
 //   selesai    hasil + hadiah ditampilkan 8 dtk, lalu peserta dikembalikan ke posisi semula
+import { E, P, HALF_BLOCKS } from './map.js';
+
 export const RACE = {
   CYCLE_MS: 60000,
   INVITE_MS: 15000,
@@ -13,9 +15,9 @@ export const RACE = {
   FINISH_GRACE_MS: 12000,      // waktu tambahan bagi yang lain setelah ada yang finish
   RESULT_MS: 8000,
   MIN_RACERS: 2,               // kurang dari ini: dibatalkan (cegah farming koin sendirian)
-  TRACK_Z: -210,               // jalan lurus: jalan lingkar utara kota (z = -210), membentang x = -219..219 (panjang lomba ~375 m)
-  START_X: 170,                // baris grid terdepan; baris berikutnya di belakangnya (x makin besar, tetap di atas aspal)
-  FINISH_X: -205,              // garis finish: pusat mobil melewati x <= FINISH_X
+  TRACK_Z: -(HALF_BLOCKS + 0.5) * P,   // jalan lurus: jalan lingkar utara terluar (z = -330), membentang x = -E..E (±339 m)
+  START_X: E - 59,             // baris grid terdepan (x = 280); 5 baris x 9 m ke belakang masih di atas aspal (sampai x = 316 < E)
+  FINISH_X: -(E - 14),         // garis finish (x = -325): pusat mobil melewati x <= FINISH_X. Panjang lomba ±605 m
   FINISH_HALF_WIDTH: 14,       // toleransi lebar lintasan (jalan selebar 18 m)
   GRID_ROW_GAP: 9,
   GRID_LANE: 3.2,

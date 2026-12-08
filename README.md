@@ -3,7 +3,7 @@
 Game balap/drift 3D yang berjalan langsung di browser, dibuat dengan **Three.js** (grafik) dan **cannon-es** (fisika), di-bundle dengan **Vite**.
 
 ## Fitur
-- Kota 3D prosedural (7x7 blok): gedung bertekstur jendela menyala, taman, pohon, lampu jalan, marka jalan & zebra cross
+- Kota 3D prosedural (**11x11 blok**, ±680 m; inti 7x7 dipertahankan, cincin luar lebih banyak taman): gedung bertekstur jendela menyala, taman, pohon, lampu jalan, marka jalan & zebra cross
 - Mobil sport dengan fisika `RaycastVehicle`: suspensi per roda, drift, rem tangan, nitro
 - Ramp loncat, tumpukan peti, drum, dan kerucut yang bisa ditabrak
 - Asap ban saat drift, asap knalpot yang makin tebal saat gas/belok/drift/nitro, bekas ban di aspal
@@ -140,7 +140,7 @@ Server membuka balapan **setiap menit** (selaras jam server, jadi semua pemain s
 | Detik | Kejadian |
 |---|---|
 | 0-15 | Semua pemain mendapat notifikasi. Tekan `Y` (Ikut) atau `N` (Lewati). |
-| 15 | Bila peserta ≥ 2: semua peserta di-**teleport ke grid** di jalan lurus (jalan lingkar utara, ±375 m) dan hitung mundur 5 detik. Bila kurang: dibatalkan. |
+| 15 | Bila peserta ≥ 2: semua peserta di-**teleport ke grid** di jalan lurus (jalan lingkar utara terluar, ±605 m) dan hitung mundur 5 detik. Bila kurang: dibatalkan. |
 | 20 | **GO!** Balapan maksimal 30 detik; setelah juara 1 finish, yang lain punya 12 detik lagi. |
 | selesai | Papan hasil 8 detik, hadiah koin otomatis masuk, peserta dikembalikan ke posisi semula. |
 
@@ -168,3 +168,11 @@ Membelinya butuh **dua syarat**: koin 90.000 **dan** kode akses.
 - Langkah fisika mengecil otomatis (1/60 → 1/120 → 1/240 detik) saat ngebut supaya mobil tidak menembus tembok; CPU hanya naik saat benar-benar cepat.
 - Gaya hambatan, downforce, dan dorongan diterapkan di tiap sub-langkah fisika. Downforce dibatasi 8.000 N karena di atas itu suspensi bottom-out dan mobil jatuh-bangun (hasil simulasi); mobil standar tidak terpengaruh.
 - Kemudi diredam pada kecepatan sangat tinggi.
+
+## Ukuran peta & performa
+Peta 11x11 blok (±339 m dari pusat ke tepi jalan lingkar, tembok batas di ±382 m). Semua ukuran berasal dari satu sumber, `shared/map.js` (`HALF_BLOCKS`), yang dipakai kota (client), batas validasi posisi (server), dan lintasan balapan; mengubah `HALF_BLOCKS` otomatis menyesuaikan ketiganya. Inti 7x7 (`CORE_HALF`) dibuat dengan urutan acak yang sama seperti peta lama, jadi area sekitar spawn, plaza, toko, dan bengkel tidak berubah.
+
+Memperbesar peta bukan sekadar menambah blok; dua hal dioptimalkan supaya tetap lancar:
+- **Render:** geometri dinding gedung digabung per material (satu mesh per fasad + satu untuk atap) dan alas blok di-*instance*. Draw call turun dari 344 (peta 7x7) menjadi ±70 pada peta 11x11.
+- **Fisika:** broadphase memproses semua benda statis tiap langkah dengan biaya kuadratik (peta baru tanpa optimasi: 39 ms/langkah, peta lama 4,7 ms). Benda statis kini di-*stream* (`shared/spatial.js`): hanya yang berada di 3x3 sel (60 m) di sekitar mobil yang ada di dunia fisika (±160 benda dari 1750). Aman karena mobil hanya bergerak ≤14 m per frame; tabrakan tetap diuji pada 1000 km/jam di sudut peta terjauh dan semua tembok. Area plaza (tempat props dinamis) selalu aktif.
+- Versi protokol dinaikkan ke 2: client lama yang belum memuat ulang ditolak dengan pesan "Muat ulang halaman" (bukan salah posisi di peta lama).

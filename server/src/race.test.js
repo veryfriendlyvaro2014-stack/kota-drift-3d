@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RaceDirector } from './race.js';
 import { RACE, gridPos } from '../../shared/race.js';
+import { E } from '../../shared/map.js';
 
 const BASE = 60000 * 1_000_000;   // awal sebuah menit
 const players = (...ids) => new Map(ids.map((id) => [id, { name: `P${id}` }]));
@@ -235,7 +236,7 @@ test('shared/race: hadiah per peringkat & grid di atas aspal', async () => {
   const slots = Array.from({ length: 10 }, (_, i) => gridPos(i));
   assert.equal(new Set(slots.map((s) => `${s[0]},${s[1]}`)).size, 10);
   for (const [x, z] of slots) {
-    assert.ok(x <= 219 && x >= -219, `x ${x} di atas jalan`);
+    assert.ok(x <= E && x >= -E, `x ${x} di atas jalan`);
     assert.ok(Math.abs(z - RACE.TRACK_Z) <= 9, `z ${z} di dalam lebar jalan`);
     assert.ok(x > RACE.FINISH_X);
   }

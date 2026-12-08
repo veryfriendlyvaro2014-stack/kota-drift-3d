@@ -1,6 +1,8 @@
 // Konstanta yang dipakai bersama client & server. Naikkan PROTOCOL_VERSION setiap kali
 // format pesan, layout kota, atau urutan props berubah supaya client lama ditolak.
-export const PROTOCOL_VERSION = 1;
+import { WALL } from './map.js';
+
+export const PROTOCOL_VERSION = 2;   // 2: peta diperluas 7x7 -> 11x11 blok (layout kota & batas posisi berubah)
 
 export const MAX_PLAYERS = 10;
 export const TICK_HZ = 20;            // broadcast snapshot server
@@ -11,7 +13,7 @@ export const PING_INTERVAL_MS = 2000;
 export const IDLE_KICK_MS = 10000;
 export const PROP_STALE_MS = 500;     // owner dianggap hilang bila tidak update selama ini
 
-export const CITY_LIMIT = 300;        // tembok di ±262, beri sedikit kelonggaran
+export const CITY_LIMIT = WALL + 38;  // tembok di ±WALL (382 m), beri sedikit kelonggaran
 export const MAX_SPEED = 330;         // m/s (1188 km/jam). Knalpot Tank ~1000 km/jam = 278 m/s; simulasi dibatasi 300 m/s (SIM_MAX_SPEED).
                                       // Protokol menyimpan kecepatan sebagai int16 cm/s (maks 327,67 m/s).
 export const NAME_MAX = 16;
