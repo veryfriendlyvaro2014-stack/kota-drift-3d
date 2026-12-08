@@ -61,6 +61,14 @@ jobs:
           name: client-dist
           path: dist
 
+      # game server hanya butuh `ws` (pure JS): pasang dependensi produksi saja
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev --workspace=server
+      - run: test -f node_modules/ws/package.json
+
       - name: Siapkan SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -78,6 +86,21 @@ jobs:
           rsync -az --exclude index.html dist/ target:/opt/web/html/
           rsync -az dist/index.html target:/opt/web/html/index.html
 
+      - name: Kirim game server (restart hanya jika kode berubah)
+        run: |
+          changes=$( {
+            rsync -az --delete --exclude '*.test.js' --exclude scripts --itemize-changes server/ target:/opt/web/app/server/
+            rsync -az --delete --exclude '*.test.js' --itemize-changes shared/ target:/opt/web/app/shared/
+            rsync -az --delete --itemize-changes node_modules/ws/ target:/opt/web/app/node_modules/ws/
+          } )
+          if [ -n "$changes" ]; then
+            echo "$changes" | head -20
+            ssh target 'sudo -n /usr/bin/docker restart kota-game'
+            echo "game server di-restart"
+          else
+            echo "game server tidak berubah"
+          fi
+
       - name: Update konfigurasi nginx (restart hanya jika berubah)
         run: |
           scp -q nginx.conf target:/opt/web/deploy/nginx.conf.new
@@ -91,6 +114,11 @@ jobs:
           for asset in $(echo "$html" | grep -o '/assets/[^"]*\.js' | sort -u); do
             curl -fsS --retry 3 -o /dev/null "http://$DEPLOY_HOST$asset"
           done
+          # game server: health lewat nginx + handshake WebSocket (harus 101 Switching Protocols)
+          curl -fsS --retry 8 --retry-delay 2 "http://$DEPLOY_HOST/ws/health" | grep -q '"ok":true'
+          code=$( { curl -s -m 4 -o /dev/null -D - -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: x3JJHMbDL1EzLkh9GBhXDw==' "http://$DEPLOY_HOST/ws" || true; } | head -1 )
+          echo "handshake: $code"
+          echo "$code" | grep -q 101
           echo "Deploy OK"
 
       - name: Hapus kunci dari runner
