@@ -39,7 +39,10 @@ function frame(now) {
   updateTimeOfDay();
   drive(dt);
   updateNet(dt);
-  world.step(1 / 60, dt, 5);
+  // Kecepatan tinggi (Knalpot Tank ~278 m/s = 4,6 m per langkah 1/60 dtk) bisa menembus dinding setebal 2 m:
+  // makin cepat, langkah fisika makin kecil (CPU hanya naik saat benar-benar ngebut)
+  const h = state.speed > 150 ? 1 / 240 : state.speed > 75 ? 1 / 120 : 1 / 60;
+  world.step(h, dt, Math.ceil(0.05 / h) + 1);
   syncLocalCar(); syncProps(); updateParticles(dt); updateFlames(dt); updateShop(dt); updateRace(dt); updateSky(chassis.position);
   updateCamera(dt); hud(dt); drawMini();
   composer.render(dt);

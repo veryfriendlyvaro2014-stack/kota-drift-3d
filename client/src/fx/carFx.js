@@ -4,8 +4,8 @@ import { spawnFlame } from './flames.js';
 
 export const newFxTimers = () => ({ skidT: 0, exAcc: 0, flAcc: 0, pop: 0, prevTh: false });
 const DEFAULT_TIPS = [[2.2, -0.05, -0.5], [2.2, -0.05, 0.5]];
-// laju semburan api (partikel/detik) per ujung knalpot menurut tingkat api 0..3
-const RATE_NITRO = [0, 22, 48, 78], RATE_POP = [0, 70, 100, 140], RATE_CRUISE = 20;
+// laju semburan api (partikel/detik) per ujung knalpot menurut tingkat api 0..4 (4 = api roket Knalpot Tank)
+const RATE_NITRO = [0, 22, 48, 78, 110], RATE_POP = [0, 70, 100, 140, 190], RATE_CRUISE = 20, RATE_ROCKET = 55;
 
 /* asap ban, bekas ban, asap & api knalpot; dipakai mobil lokal maupun remote
    c: { th, hb, boost, steer, slip, speed, vx, vz, fx, fz, rear, tips?, flame?, onPop?, exhaust(x, y, z) → titik dunia } */
@@ -31,13 +31,14 @@ export function emitCarFx(t, c, dt) {
     t.prevTh = !!c.th;
     let rate = 0;
     if (c.boost && c.th) rate = RATE_NITRO[lvl];
+    else if (lvl >= 4 && c.th) rate = RATE_ROCKET;               // api roket menyala terus selama gas
     else if (lvl >= 3 && c.th && c.speed > 40) rate = RATE_CRUISE;
     if (t.pop > 0) { t.pop -= dt; rate += RATE_POP[lvl]; }
     t.flAcc += dt * rate;
     const pw = (lvl - 1) / 2 + (t.pop > 0 ? 0.3 : 0);
     while (t.flAcc >= 1) {
       t.flAcc -= 1;
-      for (const [x, y, z] of tips) spawnFlame(c.exhaust(x, y, z), -c.fx, -c.fz, c.vx, c.vz, pw, lvl === 3 ? 1 : 0);
+      for (const [x, y, z] of tips) spawnFlame(c.exhaust(x, y, z), -c.fx, -c.fz, c.vx, c.vz, pw, lvl >= 3 ? 1 : 0);
     }
   } else { t.prevTh = !!c.th; t.flAcc = 0; t.pop = 0; }
 }

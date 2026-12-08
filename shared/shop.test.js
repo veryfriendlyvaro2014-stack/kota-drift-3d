@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ITEMS, SLOTS, ITEM_BY_ID, itemsOf, createSave, sanitizeSave, buy, equip, owns,
-  createEarner, earn, computeStats, estimateTopKmh, COIN_SPEED_KMH, START_COINS, SAVE_VERSION, coinRate,
+  createEarner, earn, computeStats, estimateTopKmh, COIN_SPEED_KMH, START_COINS, SAVE_VERSION, coinRate, unlock, isUnlocked, isGated, SIM_MAX_SPEED, DOWNFORCE_CAP,
 } from './shop.js';
 
 test('katalog: id unik, slot valid, harga bulat, part bawaan gratis', () => {
@@ -147,9 +147,63 @@ test('pasang: hanya part milik sendiri & sesuai slot; copot hanya slot tanpa baw
   assert.equal(equip(s, 'sayap', 'x').reason, 'slot');
 });
 
+test('Knalpot Tank: 90.000 koin, bergerbang, ~1000 km/jam, di bawah batas simulasi', () => {
+  const it = ITEM_BY_ID['ex-tank'];
+  assert.equal(it.price, 90000);
+  assert.equal(it.slot, 'exhaust');
+  assert.ok(it.gated && isGated('ex-tank'));
+  assert.ok(!isGated('ex-hyper') && !isGated('tidak-ada'));
+  const stats = computeStats({ ...createSave().equipped, exhaust: 'ex-tank' });
+  assert.equal(stats.thrust, 33000);
+  assert.equal(stats.flame, 4);
+  const top = estimateTopKmh(stats);
+  assert.ok(top >= 980 && top <= 1030, `perkiraan top speed Tank = ${top} km/jam`);
+  assert.ok(top > 3 * estimateTopKmh(computeStats(createSave().equipped)), 'jauh di atas mobil standar');
+  assert.ok(SIM_MAX_SPEED * 3.6 >= 1000, 'batas simulasi memungkinkan 1000 km/jam');
+  assert.ok(SIM_MAX_SPEED < 327, 'di bawah batas int16 cm/s pada protokol');
+  // batas downforce harus di bawah kapasitas suspensi (4 x 22.800 N/m x 0,32 m ~ 29 kN) dikurangi berat mobil (600 kg x 12 m/s2 = 7,2 kN)
+  assert.ok(DOWNFORCE_CAP > 0 && DOWNFORCE_CAP <= 10000, 'di atas ~10.000 N mobil jatuh-bangun pada simulasi');
+  // mobil standar tidak pernah menyentuh batas ini pada top speed-nya (0,35 x 66^2 = 1,5 kN)
+  assert.ok(0.35 * 1 * 66 ** 2 < DOWNFORCE_CAP);
+  for (const other of ITEMS.filter((i) => i.id !== 'ex-tank')) assert.ok(!other.gated, `${other.id} tidak bergerbang`);
+  assert.ok(estimateTopKmh(computeStats({ ...createSave().equipped, exhaust: 'ex-hyper', engine: 'en-3', gearbox: 'gb-3' })) < 700, 'tanpa Tank tetap jauh di bawah 1000');
+});
+
+test('part bergerbang: tidak bisa dibeli sebelum kode, walau koin cukup; sesudahnya normal', () => {
+  const s = createSave(); s.coins = 95000;
+  assert.equal(isUnlocked(s, 'ex-tank'), false);
+  assert.deepEqual(buy(s, 'ex-tank'), { ok: false, reason: 'locked' });
+  assert.equal(s.coins, 95000);                               // koin tidak terpotong
+  assert.ok(!owns(s, 'ex-tank'));
+  assert.deepEqual(unlock(s, 'ex-tank'), { ok: true });
+  assert.ok(isUnlocked(s, 'ex-tank'));
+  assert.deepEqual(unlock(s, 'ex-tank'), { ok: true });       // idempoten
+  assert.equal(s.unlocked.length, 1);
+  assert.equal(buy(createSave(), 'ex-tank').reason, 'locked');
+  const poor = createSave(); poor.coins = 89999; unlock(poor, 'ex-tank');
+  assert.deepEqual(buy(poor, 'ex-tank'), { ok: false, reason: 'poor', need: 1 });   // kode saja tidak cukup: tetap 90.000
+  assert.deepEqual(buy(s, 'ex-tank'), { ok: true });
+  assert.equal(s.coins, 5000);
+  assert.equal(equip(s, 'exhaust', 'ex-tank').ok, true);
+});
+
+test('unlock: hanya part bergerbang yang bisa dibuka; data simpanan dibersihkan', () => {
+  const s = createSave();
+  assert.deepEqual(unlock(s, 'ex-sport'), { ok: false, reason: 'not-gated' });
+  assert.deepEqual(unlock(s, 'palsu'), { ok: false, reason: 'not-gated' });
+  assert.equal(isUnlocked(s, 'ex-sport'), true);              // part biasa selalu "terbuka"
+  assert.deepEqual(s.unlocked, []);
+  const dirty = sanitizeSave({ v: 2, unlocked: ['ex-tank', 'ex-tank', 'ex-sport', 'palsu', 5, null] });
+  assert.deepEqual(dirty.unlocked, ['ex-tank']);
+  assert.deepEqual(sanitizeSave({ v: 2, unlocked: 'x' }).unlocked, []);
+  assert.deepEqual(sanitizeSave(null).unlocked, []);
+  const roundtrip = sanitizeSave(JSON.parse(JSON.stringify(s)));
+  assert.deepEqual(roundtrip.unlocked, []);
+});
+
 test('statistik loadout: standar = netral, part menumpuk, api = nilai tertinggi', () => {
   const base = computeStats(createSave().equipped);
-  assert.deepEqual(base, { power: 1, accel: 1, drag: 1, down: 1, flame: 0, tone: 0 });
+  assert.deepEqual(base, { power: 1, accel: 1, drag: 1, down: 1, thrust: 0, flame: 0, tone: 0 });
   const eq = { ...createSave().equipped, exhaust: 'ex-hyper', engine: 'en-3', gearbox: 'gb-3', front: 'fr-carbon', spoiler: 'sp-ultra' };
   const s = computeStats(eq);
   assert.ok(Math.abs(s.power - 1.18 * 1.45) < 1e-9);

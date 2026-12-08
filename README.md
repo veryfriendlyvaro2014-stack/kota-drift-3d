@@ -147,3 +147,24 @@ Server membuka balapan **setiap menit** (selaras jam server, jadi semua pemain s
 **Hadiah:** juara 1 = 100 koin, juara 2 = 50, juara 3 = 25, finish di luar tiga besar = 5 koin. Peserta yang **tidak finish** mendapat 0 (mencegah ikut lalu diam untuk farming koin). Minimal 2 peserta supaya tidak bisa farming sendirian.
 
 Juara ditentukan **server** dari waktu melintas garis finish (diinterpolasi antar update posisi, jadi lag tidak merugikan). Teleport ke arena memakai token sekali pakai dari server; flag `reset` dari client saja tidak cukup untuk melompat posisi. Logika: `server/src/race.js` (mesin status murni, dites) dan `shared/race.js` (konstanta).
+
+## Knalpot Tank (part bergerbang)
+**Knalpot Tank** (90.000 koin) adalah knalpot bertenaga roket: dorongan langsung 33 kN ke depan (tidak lewat ban, jadi tanpa wheelspin), hambatan udara setengahnya, dan api roket. Kecepatan akhir sekitar **1000 km/jam** (diukur di simulasi: 1032 km/jam; dengan nitro dan part lain mentok di batas simulasi 1080 km/jam). Akselerasi: 500 km/jam dalam ±2,4 detik (±176 m), 800 km/jam dalam ±4,7 detik (±600 m).
+
+Membelinya butuh **dua syarat**: koin 90.000 **dan** kode akses.
+- Di Toko Part, kartunya terkunci dan menampilkan kolom kode. Setelah kode benar, tombol berubah menjadi **Beli**.
+- **Kode tidak ada di repo.** Repo ini publik, jadi server membaca daftar kode dari variabel lingkungan `UNLOCK_CODES` (format `kode:idPart`) yang diatur di VPS, mis. pada service `game` di `docker-compose.yml`:
+  ```yaml
+  environment:
+    UNLOCK_CODES: "KODE-RAHASIA:ex-tank"
+  ```
+  Jalankan `docker compose up -d` setelah mengubahnya (restart biasa tidak membaca ulang env) dan batasi izin file (`chmod 600`).
+- Server hanya menyimpan **hash SHA-256** kode, tidak pernah mencatat teks kode di log, membatasi 10 percobaan per 10 menit per IP, dan menerima hanya masukan bertipe string. Kode peka huruf besar/kecil.
+- Hanya part yang ditandai `gated` di `shared/shop.js` yang bisa dibuka; id lain di `UNLOCK_CODES` diabaikan.
+- Status terbuka disimpan di `localStorage` (sama seperti koin), jadi bisa diakali dengan mengedit data browser. Pembatasan yang kuat butuh penyimpanan di server.
+
+**Catatan teknis kecepatan tinggi:** kecepatan 1000 km/jam memerlukan beberapa penyesuaian yang aktif untuk semua pemain:
+- Batas kecepatan server naik dari 120 ke 330 m/s, tetapi batas lompatan posisi (anti-teleport) kini mengikuti kecepatan yang dilaporkan, jadi mobil pelan tetap tidak bisa teleport.
+- Langkah fisika mengecil otomatis (1/60 → 1/120 → 1/240 detik) saat ngebut supaya mobil tidak menembus tembok; CPU hanya naik saat benar-benar cepat.
+- Gaya hambatan, downforce, dan dorongan diterapkan di tiap sub-langkah fisika. Downforce dibatasi 8.000 N karena di atas itu suspensi bottom-out dan mobil jatuh-bangun (hasil simulasi); mobil standar tidak terpengaruh.
+- Kemudi diredam pada kecepatan sangat tinggi.

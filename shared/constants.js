@@ -12,7 +12,8 @@ export const IDLE_KICK_MS = 10000;
 export const PROP_STALE_MS = 500;     // owner dianggap hilang bila tidak update selama ini
 
 export const CITY_LIMIT = 300;        // tembok di ±262, beri sedikit kelonggaran
-export const MAX_SPEED = 120;         // m/s; mobil dengan nitro mentok ~90 m/s
+export const MAX_SPEED = 330;         // m/s (1188 km/jam). Knalpot Tank ~1000 km/jam = 278 m/s; simulasi dibatasi 300 m/s (SIM_MAX_SPEED).
+                                      // Protokol menyimpan kecepatan sebagai int16 cm/s (maks 327,67 m/s).
 export const NAME_MAX = 16;
 
 // 10 titik spawn di jalan z=±4 dari garis tengah z=30, menghadap -X (yaw 0)

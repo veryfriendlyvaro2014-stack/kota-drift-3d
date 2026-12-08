@@ -24,7 +24,9 @@ export const SLOTS = [
 
 // fx: power = pengali tenaga mesin, accel = pengali akselerasi (terasa di kecepatan rendah),
 //     drag = pengali hambatan udara (lebih kecil = top speed lebih tinggi), down = tambahan downforce,
-//     flame = 0..3 (0 tanpa api, 1 letupan saat lepas gas, 2 + semburan nitro, 3 + api saat ngebut), tone = 0..3 suara knalpot
+//     thrust = dorongan langsung (Newton) ke depan saat gas, tidak lewat ban (knalpot roket),
+//     flame = 0..4 (0 tanpa api, 1 letupan saat lepas gas, 2 + semburan nitro, 3 + api saat ngebut, 4 api roket), tone = 0..4 suara knalpot
+//     gated = true: membeli butuh kode akses dari server (lihat server/src/unlock.js) selain harganya
 export const ITEMS = [
   // ---- knalpot ----
   { id: 'ex-stock', slot: 'exhaust', name: 'Knalpot Standar', price: 0, desc: 'Bawaan pabrik.', fx: {} },
@@ -33,6 +35,8 @@ export const ITEMS = [
   { id: 'ex-racing', slot: 'exhaust', name: 'Knalpot Racing', price: 180, desc: 'Letupan api saat lepas gas.', fx: { power: 1.07, tone: 2, flame: 1 } },
   { id: 'ex-titan', slot: 'exhaust', name: 'Titanium Flame', price: 450, desc: 'Semburan api saat nitro + letupan besar.', fx: { power: 1.12, tone: 3, flame: 2 } },
   { id: 'ex-hyper', slot: 'exhaust', name: 'Hyper Blaster', price: 900, desc: 'Api biru-oranye terus menyala saat ngebut.', fx: { power: 1.18, tone: 3, flame: 3 } },
+  // Dorongan 33 kN + hambatan udara 0,5x: kecepatan akhir ~1000 km/jam (estimateTopKmh). Butuh kode akses.
+  { id: 'ex-tank', slot: 'exhaust', name: 'Knalpot Tank', price: 90000, gated: true, desc: 'Knalpot raksasa bertenaga roket: sanggup ~1000 km/jam. Butuh kode akses.', fx: { power: 1.3, thrust: 33000, drag: 0.5, tone: 4, flame: 4 } },
   // ---- mesin ----
   { id: 'en-stock', slot: 'engine', name: 'Mesin Standar', price: 0, desc: 'Bawaan pabrik.', fx: {} },
   { id: 'en-1', slot: 'engine', name: 'Stage 1 Turbo', price: 150, desc: 'Turbo kecil, tenaga naik.', fx: { power: 1.12 } },
@@ -71,7 +75,7 @@ const STOCK_IDS = SLOTS.filter((s) => s.stock).map((s) => s.stock);
 export function createSave() {
   const equipped = {};
   for (const s of SLOTS) equipped[s.id] = s.stock;
-  return { v: SAVE_VERSION, coins: START_COINS, total: 0, owned: [...STOCK_IDS], equipped };
+  return { v: SAVE_VERSION, coins: START_COINS, total: 0, owned: [...STOCK_IDS], equipped, unlocked: [] };
 }
 
 // bersihkan data dari localStorage: id tak dikenal dibuang, angka diperbaiki, part bawaan selalu dimiliki
@@ -84,6 +88,8 @@ export function sanitizeSave(raw) {
   const owned = new Set(STOCK_IDS);
   if (Array.isArray(raw.owned)) for (const id of raw.owned) if (typeof id === 'string' && ITEM_BY_ID[id]) owned.add(id);
   out.owned = [...owned];
+  // part bergerbang yang sudah dibuka dengan kode (id katalog); id lain dibuang
+  if (Array.isArray(raw.unlocked)) out.unlocked = [...new Set(raw.unlocked.filter((id) => typeof id === 'string' && ITEM_BY_ID[id] && ITEM_BY_ID[id].gated))];
   if (raw.equipped && typeof raw.equipped === 'object') {
     for (const s of SLOTS) {
       const id = raw.equipped[s.id];
@@ -96,10 +102,21 @@ export function sanitizeSave(raw) {
 
 export const owns = (save, id) => save.owned.includes(id);
 
+/* ---------------- part bergerbang (butuh kode akses) ---------------- */
+// Server memverifikasi kode lalu memberi tahu id part yang dibuka. Beli tetap butuh koin cukup.
+export const isGated = (id) => !!(ITEM_BY_ID[id] && ITEM_BY_ID[id].gated);
+export const isUnlocked = (save, id) => !isGated(id) || save.unlocked.includes(id);
+export function unlock(save, id) {
+  if (!isGated(id)) return { ok: false, reason: 'not-gated' };
+  if (!save.unlocked.includes(id)) save.unlocked.push(id);
+  return { ok: true };
+}
+
 export function buy(save, id) {
   const it = ITEM_BY_ID[id];
   if (!it) return { ok: false, reason: 'unknown' };
   if (owns(save, id)) return { ok: false, reason: 'owned' };
+  if (!isUnlocked(save, id)) return { ok: false, reason: 'locked' };   // part bergerbang: kode dulu, baru bisa dibeli
   if (save.coins < it.price) return { ok: false, reason: 'poor', need: it.price - save.coins };
   save.coins -= it.price; save.owned.push(id);
   return { ok: true };
@@ -133,12 +150,12 @@ export function earn(earner, save, dt, speedKmh) {
 
 /* ---------------- performa dari loadout ---------------- */
 export function computeStats(loadout) {
-  const s = { power: 1, accel: 1, drag: 1, down: 1, flame: 0, tone: 0 };
+  const s = { power: 1, accel: 1, drag: 1, down: 1, thrust: 0, flame: 0, tone: 0 };
   for (const slot of SLOTS) {
     const it = ITEM_BY_ID[loadout[slot.id]];
     if (!it) continue;
     const f = it.fx || {};
-    s.power *= f.power ?? 1; s.accel *= f.accel ?? 1; s.drag *= f.drag ?? 1; s.down += f.down ?? 0;
+    s.power *= f.power ?? 1; s.accel *= f.accel ?? 1; s.drag *= f.drag ?? 1; s.down += f.down ?? 0; s.thrust += f.thrust ?? 0;
     s.flame = Math.max(s.flame, f.flame ?? 0); s.tone = Math.max(s.tone, f.tone ?? 0);
   }
   return s;
@@ -146,4 +163,9 @@ export function computeStats(loadout) {
 
 // perkiraan top speed (km/h): gaya mesin = hambatan udara. TOP_CAL dikalibrasi dari simulasi mobil standar.
 export const TOP_CAL = 0.95;
-export const estimateTopKmh = (s) => Math.round(Math.sqrt((4400 * s.power) / (0.9 * s.drag)) * 3.6 * TOP_CAL);
+export const estimateTopKmh = (s) => Math.round(Math.sqrt((4400 * s.power + s.thrust) / (0.9 * s.drag)) * 3.6 * TOP_CAL);
+// batas keras kecepatan simulasi (m/s) = 1080 km/jam: menjaga fisika stabil dan di bawah batas validasi server
+export const SIM_MAX_SPEED = 300;
+// batas gaya downforce (N). Downforce naik kuadrat terhadap kecepatan; di atas ~29 kN (kapasitas suspensi) sasis menghantam aspal dan
+// kecepatan anjlok berulang. Simulasi (15.000 N tidak stabil; 6.000 dan 10.000 N stabil) -> 8.000 N. Mobil standar tidak terpengaruh.
+export const DOWNFORCE_CAP = 8000;

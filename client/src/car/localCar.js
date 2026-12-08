@@ -6,6 +6,7 @@ import { keys, touch } from '../input.js';
 import { updateAudio, impactSound, popSound } from '../audio.js';
 import { emitCarFx, newFxTimers } from '../fx/carFx.js';
 import { createCarVisual } from './carModel.js';
+import { SIM_MAX_SPEED, DOWNFORCE_CAP } from '../../../shared/shop.js';
 
 const FWD_SIGN = -1;           // depan model = -X, gaya maju = negatif
 
@@ -33,7 +34,7 @@ chassis.addEventListener('collide', (e) => {
 /* ====================== simulasi mobil ====================== */
 const ENGINE = 2200, BRAKE = 70, GEAR_MAX = [16, 28, 40, 52, 66, 85];
 // pengaruh part dari toko (shared/shop.js computeStats); netral = mobil standar
-export const tune = { power: 1, accel: 1, drag: 1, down: 1, flame: 0, tone: 0 };
+export const tune = { power: 1, accel: 1, drag: 1, down: 1, thrust: 0, flame: 0, tone: 0 };
 export const setTune = (s) => Object.assign(tune, s);
 let demoT = 0, demoPrev = false;   // saat berada di menu toko/bengkel: peragakan asap & api knalpot
 let steer = 0, flipT = 0;
@@ -41,7 +42,7 @@ export const fwdW = new CANNON.Vec3();
 const rightW = new CANNON.Vec3(), upW = new CANNON.Vec3();
 export const state = { speed: 0, fs: 0, th: 0, brk: false, gear: 'N', rpm: 0.2 };
 function gearInfo(sp) {
-  sp /= Math.sqrt(tune.power / tune.drag);   // mobil lebih kencang: rentang gigi ikut melebar
+  sp /= Math.sqrt((tune.power + tune.thrust / 4400) / tune.drag);   // mobil lebih kencang: rentang gigi ikut melebar
   let g = 0; while (g < GEAR_MAX.length - 1 && sp > GEAR_MAX[g]) g++;
   const lo = g ? GEAR_MAX[g - 1] * 0.62 : 0; return { g: g + 1, rpm: 0.2 + 0.8 * clamp((sp - lo) / (GEAR_MAX[g] - lo), 0, 1) };
 }
@@ -57,6 +58,22 @@ export function placeCar(x, z, yaw) {
   chassis.velocity.setZero(); chassis.angularVelocity.setZero(); flipT = 0; resetFlag = true;
 }
 let resetFlag = false;
+// Gaya hambatan udara, downforce, dan dorongan roket (Knalpot Tank) harus diterapkan di SETIAP sub-langkah fisika.
+// Gaya yang dipasang sekali per frame hanya berlaku di sub-langkah pertama (gaya dihapus tiap langkah), padahal
+// pada kecepatan tinggi langkah fisika diperkecil (lihat main.js), sehingga gaya akan berkurang berkali lipat.
+const aero = { th: false, boost: false };
+const FWD_LOCAL = new CANNON.Vec3(-1, 0, 0), thrustDir = new CANNON.Vec3();
+world.addEventListener('preStep', () => {
+  const v = chassis.velocity, sp = v.length();
+  if (sp > SIM_MAX_SPEED) v.scale(SIM_MAX_SPEED / sp, v);   // batas keras 1080 km/jam: fisika stabil & di bawah batas validasi server
+  const speed = Math.min(sp, SIM_MAX_SPEED);
+  tmpV.set(-v.x * speed * 0.9 * tune.drag, -Math.min(speed * speed * 0.35 * tune.down, DOWNFORCE_CAP), -v.z * speed * 0.9 * tune.drag); chassis.applyForce(tmpV);
+  if (aero.th && tune.thrust > 0) {   // dorongan langsung ke arah depan mobil (tidak lewat ban, jadi tidak ada wheelspin)
+    chassis.quaternion.vmult(FWD_LOCAL, thrustDir);
+    const k = tune.thrust * (aero.boost ? 1.2 : 1);
+    tmpV.set(thrustDir.x * k, thrustDir.y * k, thrustDir.z * k); chassis.applyForce(tmpV);
+  }
+});
 const tmpV = new CANNON.Vec3(), exPos = new CANNON.Vec3(), exWorld = new CANNON.Vec3();
 const fxTimers = newFxTimers();
 const fx = { tips: null, flame: 0, onPop: () => popSound(tune.flame), th: false, br: false, hb: false, boost: false, steer: 0, slip: 0, speed: 0, vx: 0, vz: 0, fx: 0, fz: 0, rear: [null, null], exhaust: (x, y, z) => chassis.pointToWorldFrame(exPos.set(x, y, z), exWorld) };
@@ -70,7 +87,8 @@ export function drive(dt) {
   chassis.quaternion.vmult(new CANNON.Vec3(-1, 0, 0), fwdW); chassis.quaternion.vmult(new CANNON.Vec3(0, 0, -1), rightW); chassis.quaternion.vmult(new CANNON.Vec3(0, 1, 0), upW);
   const fs = v.dot(fwdW), vlat = v.dot(rightW);
   // kemudi bergantung kecepatan
-  const maxS = lerp(0.58, 0.17, clamp(speed / 55, 0, 1)), tgt = ((L ? 1 : 0) - (R ? 1 : 0)) * maxS;
+  // kemudi menyempit sesuai kecepatan; di atas 55 m/s makin diredam supaya mobil tidak lepas kendali di ratusan km/jam
+  const maxS = lerp(0.58, 0.17, clamp(speed / 55, 0, 1)) / (1 + (Math.max(0, speed - 55) / 90) ** 2), tgt = ((L ? 1 : 0) - (R ? 1 : 0)) * maxS;
   steer = damp(steer, tgt, tgt ? 7 : 11, dt);
   vehicle.setSteeringValue(steer, 0); vehicle.setSteeringValue(steer, 1);
   let eng = 0, brk = 0;
@@ -85,7 +103,7 @@ export function drive(dt) {
   const rg = (hb ? 0.65 : 1.7) * grip; vehicle.wheelInfos[2].frictionSlip = vehicle.wheelInfos[3].frictionSlip = rg;
   vehicle.wheelInfos[0].frictionSlip = vehicle.wheelInfos[1].frictionSlip = 2.0 * grip;
   // hambatan udara & downforce
-  tmpV.set(-v.x * speed * 0.9 * tune.drag, -speed * speed * 0.35 * tune.down, -v.z * speed * 0.9 * tune.drag); chassis.applyForce(tmpV);
+  aero.th = !!th && !hold; aero.boost = !!boost;   // gaya hambat/downforce/dorongan diterapkan di preStep (tiap sub-langkah)
   // auto reset kalau terbalik
   flipT = upW.y < 0.25 && speed < 4 ? flipT + dt : 0; if (flipT > 2.5) resetCar();
   // status HUD

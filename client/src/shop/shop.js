@@ -5,9 +5,10 @@ import { chassis, car, state, setTune } from '../car/localCar.js';
 import { setCarParts } from '../car/parts.js';
 import { placeAt, updatePlaces } from '../world/places.js';
 import { coinSound } from '../audio.js';
+import { on, net, sendJson } from '../net/client.js';
 import {
   SLOTS, SLOT_BY_ID, ITEM_BY_ID, itemsOf, createSave, sanitizeSave, buy, equip, owns,
-  createEarner, earn, computeStats, estimateTopKmh, coinRate, START_COINS,
+  createEarner, earn, computeStats, estimateTopKmh, coinRate, START_COINS, isUnlocked, unlock,
 } from '../../../shared/shop.js';
 
 /* ====================== simpanan (localStorage) ====================== */
@@ -49,7 +50,7 @@ function coinsChanged(pulse) {
 coinsChanged(false);
 
 /* ====================== render menu ====================== */
-const FLAME = ['Tanpa api', 'Letupan api', 'Api nitro', 'Api penuh'], TONE = ['Standar', 'Sport', 'Racing', 'Garang'];
+const FLAME = ['Tanpa api', 'Letupan api', 'Api nitro', 'Api penuh', 'Api roket'], TONE = ['Standar', 'Sport', 'Racing', 'Garang', 'Mengaum'];
 const pct = (v) => `${v >= 1 ? '+' : ''}${Math.round((v - 1) * 100)}%`;
 function chips(it) {
   const f = it.fx || {}, c = [];
@@ -57,6 +58,7 @@ function chips(it) {
   if (f.accel) c.push(`Akselerasi ${pct(f.accel)}`);
   if (f.drag) c.push(`Top speed ${pct(1 / f.drag)}`);
   if (f.down) c.push(`Downforce +${Math.round(f.down * 100)}%`);
+  if (f.thrust) c.push(`🚀 Dorongan roket ${Math.round(f.thrust / 1000)} kN`);
   if (f.flame) c.push(`🔥 ${FLAME[f.flame]}`);
   return c.map((x) => `<span>${x}</span>`).join('');
 }
@@ -80,9 +82,12 @@ function renderList() {
     }
   } else {
     for (const it of itemsOf(tab).filter((i) => i.price > 0)) {
-      const have = owns(save, it.id), poor = save.coins < it.price, sel = preview && preview.id === it.id;
-      html += `<div class="item ${have ? 'owned' : ''} ${sel ? 'sel' : ''}" data-id="${it.id}"><div><b>${it.name}</b><p>${it.desc}</p><div class="chips">${chips(it)}</div></div>` +
-        (have ? `<button disabled title="Pasang di Bengkel">Dimiliki ✓</button>` : `<button data-act="buy" data-id="${it.id}" ${poor ? 'disabled' : ''} title="${poor ? `Kurang ${fmt(it.price - save.coins)} koin` : ''}">Beli 🪙 ${fmt(it.price)}</button>`) + '</div>';
+      const have = owns(save, it.id), poor = save.coins < it.price, sel = preview && preview.id === it.id, gated = !have && !isUnlocked(save, it.id);
+      html += `<div class="item ${have ? 'owned' : ''} ${gated ? 'gated' : ''} ${sel ? 'sel' : ''}" data-id="${it.id}"><div><b>${it.name}</b><p>${it.desc}</p><div class="chips">${chips(it)}</div>` +
+        (gated ? `<div class="unlock-row"><input data-unlock="${it.id}" maxlength="40" placeholder="🔒 Masukkan kode akses" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Kode akses ${it.name}"><button data-act="unlock" data-id="${it.id}">Buka</button></div><small class="unlock-msg" data-msg="${it.id}"></small>` : '') + '</div>' +
+        (have ? `<button disabled title="Pasang di Bengkel">Dimiliki ✓</button>`
+          : gated ? `<button disabled title="Buka dengan kode akses dulu">🔒 ${fmt(it.price)}</button>`
+          : `<button data-act="buy" data-id="${it.id}" ${poor ? 'disabled' : ''} title="${poor ? `Kurang ${fmt(it.price - save.coins)} koin` : ''}">Beli 🪙 ${fmt(it.price)}</button>`) + '</div>';
     }
     html += `<p class="hint">Klik part untuk melihatnya di mobilmu. Part yang dibeli dipasang di <b>Bengkel</b> (gedung oranye di seberang jalan).</p>`;
   }
@@ -100,10 +105,11 @@ function renderStats() {
   statsEl.innerHTML =
     statRow('Tenaga', a.power, b.power, chg(a.power, b.power, (v) => `${Math.round(v * 100)}%`), 2) +
     statRow('Akselerasi', a.accel, b.accel, chg(a.accel, b.accel, (v) => `${Math.round(v * 100)}%`), 1.3) +
-    statRow('Top speed', top(a), top(b), chg(top(a), top(b), (v) => `${v} km/h`), 420) +
+    statRow('Top speed', top(a), top(b), chg(top(a), top(b), (v) => `${v} km/h`), 1100) +
+    statRow('Dorongan', a.thrust, b.thrust, chg(a.thrust, b.thrust, (v) => (v ? `${Math.round(v / 1000)} kN` : '-')), 33000) +
     statRow('Downforce', a.down, b.down, chg(a.down, b.down, (v) => `${Math.round(v * 100)}%`), 2) +
-    statRow('Api', a.flame, b.flame, chg(a.flame, b.flame, (v) => FLAME[v]), 3) +
-    statRow('Suara', a.tone, b.tone, chg(a.tone, b.tone, (v) => TONE[v]), 3);
+    statRow('Api', a.flame, b.flame, chg(a.flame, b.flame, (v) => FLAME[v]), 4) +
+    statRow('Suara', a.tone, b.tone, chg(a.tone, b.tone, (v) => TONE[v]), 4);
 }
 function renderAll() { renderTabs(); renderList(); renderStats(); coinsChanged(false); }
 const mode = () => game.menu;
@@ -135,10 +141,11 @@ listEl.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-act]');
   if (btn) {
     const act = btn.dataset.act, id = btn.dataset.id;
+    if (act === 'unlock') { submitUnlock(id, btn.closest('.unlock-row').querySelector('input').value); return; }   // jangan render ulang: kolom kode jangan hilang
     if (act === 'buy') {
       const r = buy(save, id);
       if (r.ok) { toast(`Dibeli: ${ITEM_BY_ID[id].name}. Pasang di Bengkel!`); preview = null; apply(); dirty = true; persist(); coinSound(); }
-      else toast(r.reason === 'poor' ? `Koin kurang ${fmt(r.need)}` : 'Tidak bisa dibeli');
+      else toast(r.reason === 'poor' ? `Koin kurang ${fmt(r.need)}` : r.reason === 'locked' ? 'Part ini butuh kode akses dulu' : 'Tidak bisa dibeli');
     } else if (act === 'equip') {
       if (equip(save, tab, id).ok) { apply(); persist(); toast(`Terpasang: ${ITEM_BY_ID[id].name}`); }
     } else if (act === 'unequip') {
@@ -146,8 +153,35 @@ listEl.addEventListener('click', (e) => {
     }
     renderAll(); return;
   }
+  if (e.target.closest('.unlock-row')) return;   // mengetik/mengklik kolom kode tidak memicu pratinjau (yang merender ulang kartu)
   const card = e.target.closest('.item[data-id]');   // pratinjau di toko
   if (card && mode() === 'shop') { preview = { slot: tab, id: card.dataset.id }; apply(); renderList(); renderStats(); }
+});
+
+/* ====================== kode akses part ====================== */
+// Part bergerbang (Knalpot Tank) butuh kode. Kode diverifikasi SERVER (daftar kode hanya ada di konfigurasi VPS, bukan di repo/bundle);
+// server menjawab id part yang dibuka. Setelah terbuka, part dibeli dengan koin seperti biasa.
+let ulPending = null, ulTimer = 0;
+function ulSay(id, text, ok) { const el = listEl.querySelector(`.unlock-msg[data-msg="${id}"]`); if (el) { el.textContent = text; el.className = `unlock-msg ${ok ? 'ok' : 'bad'}`; } }
+function submitUnlock(id, code) {
+  code = String(code).trim();
+  if (!code) return ulSay(id, 'Masukkan kode dulu.', false);
+  if (net.status !== 'online') return ulSay(id, 'Server tidak terjangkau. Kode hanya bisa diperiksa saat online.', false);
+  if (ulPending) return;
+  ulPending = id; ulSay(id, 'Memeriksa kode…', true);
+  sendJson({ t: 'unlock', code });
+  ulTimer = setTimeout(() => { if (ulPending) { const x = ulPending; ulPending = null; ulSay(x, 'Tidak ada jawaban dari server, coba lagi.', false); } }, 6000);
+}
+listEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.matches && e.target.matches('input[data-unlock]')) { e.preventDefault(); submitUnlock(e.target.dataset.unlock, e.target.value); }
+});
+on('unlock', (m) => {
+  if (!ulPending) return;
+  const id = ulPending; ulPending = null; clearTimeout(ulTimer);
+  if (!m.ok) return ulSay(id, m.reason === 'slow' ? 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.' : 'Kode salah.', false);
+  if (!unlock(save, m.item).ok) return ulSay(id, 'Kode tidak dikenali.', false);
+  dirty = true; persist(); coinSound(); toast(`🔓 Terbuka: ${ITEM_BY_ID[m.item].name}. Sekarang bisa dibeli!`);
+  if (game.menu === 'shop') renderAll();
 });
 
 /* ====================== zona masuk ====================== */
