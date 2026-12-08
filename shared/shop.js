@@ -4,7 +4,8 @@
 // Toko: beli part (masuk inventori). Bengkel: pasang / copot part dari inventori.
 
 export const COIN_SPEED_KMH = 100;
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+export const START_COINS = 100;   // modal awal untuk semua pemain (pemain lama dapat sekali saat save naik ke v2)
 
 // slot mobil; stock = id part bawaan (gratis, selalu dimiliki). null = boleh kosong.
 export const SLOTS = [
@@ -67,7 +68,7 @@ const STOCK_IDS = SLOTS.filter((s) => s.stock).map((s) => s.stock);
 export function createSave() {
   const equipped = {};
   for (const s of SLOTS) equipped[s.id] = s.stock;
-  return { v: SAVE_VERSION, coins: 0, total: 0, owned: [...STOCK_IDS], equipped };
+  return { v: SAVE_VERSION, coins: START_COINS, total: 0, owned: [...STOCK_IDS], equipped };
 }
 
 // bersihkan data dari localStorage: id tak dikenal dibuang, angka diperbaiki, part bawaan selalu dimiliki
@@ -75,7 +76,8 @@ export function sanitizeSave(raw) {
   const out = createSave();
   if (!raw || typeof raw !== 'object') return out;
   const num = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(Math.min(n, 1e9)) : 0);
-  out.coins = num(raw.coins); out.total = Math.max(num(raw.total), out.coins);
+  out.coins = num(raw.coins); out.total = num(raw.total);   // total = koin dari ngebut (bonus tidak dihitung)
+  if (!(raw.v >= 2)) out.coins = Math.min(out.coins + START_COINS, 1e9);   // migrasi: bonus modal awal sekali untuk pemain lama
   const owned = new Set(STOCK_IDS);
   if (Array.isArray(raw.owned)) for (const id of raw.owned) if (typeof id === 'string' && ITEM_BY_ID[id]) owned.add(id);
   out.owned = [...owned];
