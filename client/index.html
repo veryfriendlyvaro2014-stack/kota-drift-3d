@@ -70,6 +70,14 @@
   #raceResult li{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:9px} #raceResult li:nth-child(odd){background:rgba(255,255,255,.05)} #raceResult li.me{background:rgba(255,210,61,.18);outline:1px solid #ffd23d}
   #raceResult li span{width:28px;text-align:center;font-size:18px} #raceResult li b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #raceResult li em{font-style:normal;opacity:.75;font-size:12.5px;font-variant-numeric:tabular-nums} #raceResult li u{text-decoration:none;color:#ffd23d;font-weight:800;min-width:64px;text-align:right}
   #raceResult p{text-align:center;font-size:13px;opacity:.8;margin-top:10px}
+  #redeemBox{width:100%;font-size:13px;opacity:.9} #redeemBox summary{cursor:pointer;text-align:center;opacity:.8;padding:4px}
+  .rd-row,#redeemRow{display:flex;gap:8px;align-items:center}
+  #redeemBox .rd-row{margin-top:8px}
+  #redeemCode,#redeemCode2{flex:1;min-width:0;padding:10px 12px;border-radius:9px;border:1px solid rgba(255,255,255,.2);background:rgba(12,16,24,.6);color:var(--fg);font-size:14px;user-select:text;-webkit-user-select:text;touch-action:manipulation}
+  #redeemCode:focus,#redeemCode2:focus{outline:2px solid var(--acc);outline-offset:1px}
+  #redeemBtn,#redeemBtn2{padding:10px 16px;border-radius:9px;border:0;background:var(--acc);color:#fff;font:700 13px system-ui;cursor:pointer;white-space:nowrap} #redeemBtn:disabled,#redeemBtn2:disabled{opacity:.5;cursor:wait}
+  .rd-msg{display:block;min-height:16px;margin-top:6px;font-size:12px;text-align:center} .rd-msg.ok{color:#7ef0b0} .rd-msg.bad{color:#ff9a90}
+  #redeemRow{padding:8px 12px 0} #shopui .rd-msg{padding:0 12px}
   #gear{display:inline-block;margin-top:6px;padding:2px 12px;border-radius:8px;background:var(--acc);font-weight:700;font-size:18px}
   #bar{height:5px;margin-top:8px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
   #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3dd6ff,#ffd23d,#ff4d3d)}
@@ -145,6 +153,8 @@
     <div id="shopCoins">🪙 <b>0</b></div>
     <button id="shopClose" aria-label="Tutup (Esc)">✕</button>
   </header>
+  <div id="redeemRow"><input id="redeemCode2" maxlength="40" placeholder="🎟️ Kode redeem" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Kode redeem"><button id="redeemBtn2" type="button">Tukar</button></div>
+  <small id="redeemMsg2" class="rd-msg" aria-live="polite"></small>
   <nav id="shopTabs" role="tablist"></nav>
   <div id="shopList"></div>
   <footer id="shopStats"></footer>
@@ -161,6 +171,10 @@
     <input id="name" maxlength="16" placeholder="Nama kamu" autocomplete="nickname" aria-label="Nama pemain">
     <div id="colors" role="group" aria-label="Warna mobil"></div>
     <div id="net" data-s="connecting"><i></i><span id="net-text">Menghubungkan ke server…</span></div>
+    <details id="redeemBox"><summary>🎟️ Punya kode redeem?</summary>
+      <div class="rd-row"><input id="redeemCode" maxlength="40" placeholder="Masukkan kode" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Kode redeem"><button id="redeemBtn" type="button">Tukar</button></div>
+      <small id="redeemMsg" class="rd-msg" aria-live="polite"></small>
+    </details>
   </div>
   <button id="go" disabled>Memuat dunia...</button>
   <p style="font-size:13px;opacity:.55">Pakai keyboard. Di HP muncul tombol layar.</p>

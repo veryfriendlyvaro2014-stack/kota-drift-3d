@@ -1,5 +1,6 @@
 import { MSG, CAR_BYTES, PROP_BYTES, MAX_PROP_ID, readCar, readProp, encodeSnapshot } from '../../shared/protocol.js';
 import { RaceDirector } from './race.js';
+import { RedeemBook, AttemptLimiter } from './redeem.js';
 import {
   PROTOCOL_VERSION, MAX_PLAYERS, TICK_HZ, PING_INTERVAL_MS, IDLE_KICK_MS, PROP_STALE_MS,
   CITY_LIMIT, MAX_SPEED, NAME_MAX, CAR_COLORS,
@@ -24,8 +25,10 @@ export function cleanName(name, id) {
 }
 
 export class Room {
-  constructor({ log = console.log, timers = true, clock = Date.now } = {}) {
+  constructor({ log = console.log, timers = true, clock = Date.now, redeem = '' } = {}) {
     this.log = log;
+    this.redeem = redeem instanceof RedeemBook ? redeem : new RedeemBook(redeem);   // kode dari env REDEEM_CODES (bukan dari repo)
+    this.redeemLimit = new AttemptLimiter({ max: 10, windowMs: 10 * 60 * 1000 });   // cegah tebak kode: 10 percobaan / 10 menit / IP
     this.clock = clock;           // jam dinding (ms epoch); disuntikkan agar balapan bisa dites tanpa menunggu menit sungguhan
     this.race = new RaceDirector();
     this.conns = new Set();
@@ -83,6 +86,7 @@ export class Room {
         this.send(c, { t: 'pong', c: m.c, s: now() });
         if (c.player && Number.isFinite(m.r)) c.player.rtt = Math.max(0, Math.min(9999, Math.round(m.r)));
         return;
+      case 'redeem': return this.onRedeem(c, m);
       case 'race-join': if (c.player) this.runRace(this.race.join(c.player.id, this.clock(), c.player.name)); return;
       case 'claim': if (c.player) this.claim(c.player, m.ids); return;
       case 'release': if (c.player) this.release(c.player, m.ids); return;
@@ -230,6 +234,16 @@ export class Room {
   }
 
   /* ---------- loop ---------- */
+  /* ---------- kode redeem ---------- */
+  // Hadiah koin disimpan client; server hanya memverifikasi kode. Teks kode tidak pernah dicatat di log.
+  onRedeem(c, m) {
+    if (!this.redeemLimit.allow(c.ip, this.clock())) return this.send(c, { t: 'redeem', ok: false, reason: 'slow' });
+    const hit = this.redeem.check(m.code);
+    if (!hit) { this.log(`redeem gagal dari ${c.ip}`); return this.send(c, { t: 'redeem', ok: false, reason: 'invalid' }); }
+    this.log(`redeem ${hit.id} (+${hit.coins}) oleh ${c.player ? c.player.name : c.ip}`);
+    this.send(c, { t: 'redeem', ok: true, coins: hit.coins, id: hit.id });
+  }
+
   /* ---------- balapan berkala ---------- */
   // events dari RaceDirector: { ids: array id | null (semua), msg, tp }
   runRace(events) {

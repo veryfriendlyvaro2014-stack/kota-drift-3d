@@ -147,3 +147,17 @@ Server membuka balapan **setiap menit** (selaras jam server, jadi semua pemain s
 **Hadiah:** juara 1 = 100 koin, juara 2 = 50, juara 3 = 25, finish di luar tiga besar = 5 koin. Peserta yang **tidak finish** mendapat 0 (mencegah ikut lalu diam untuk farming koin). Minimal 2 peserta supaya tidak bisa farming sendirian.
 
 Juara ditentukan **server** dari waktu melintas garis finish (diinterpolasi antar update posisi, jadi lag tidak merugikan). Teleport ke arena memakai token sekali pakai dari server; flag `reset` dari client saja tidak cukup untuk melompat posisi. Logika: `server/src/race.js` (mesin status murni, dites) dan `shared/race.js` (konstanta).
+
+## Kode redeem
+Pemain memasukkan kode di **layar mulai** (🎟️ *Punya kode redeem?*) atau di bagian atas **Toko Part**; bila benar, koin hadiah langsung masuk.
+
+- **Kode tidak ada di repo.** Repo ini publik, jadi daftar kode dibaca server dari variabel lingkungan `REDEEM_CODES` (format `kode:jumlah,kode2:jumlah`) yang diatur di VPS, mis. di `docker-compose.yml` pada service `game`:
+  ```yaml
+  environment:
+    REDEEM_CODES: "KODE-RAHASIA:1000,KODE-LAIN:250"
+  ```
+  Setelah mengubahnya jalankan `docker compose up -d` di VPS (restart biasa tidak membaca ulang env). Batasi izin file compose (`chmod 600`) karena berisi kode.
+- Server hanya menyimpan **hash SHA-256** kode di memori, membandingkan lewat hash, dan **tidak pernah mencatat teks kode** di log (hanya `redeem <id> (+jumlah)`). Kode peka huruf besar/kecil; spasi di tepi diabaikan.
+- **Anti tebak-tebakan:** maksimal 10 percobaan per 10 menit per IP.
+- **Sekali pakai per simpanan:** server mengirim id kode (potongan hash) dan client mencatatnya di `localStorage`, jadi kode yang sama tidak bisa dipakai dua kali di perangkat/profil yang sama. Karena koin disimpan di client, menghapus data browser atau memakai perangkat lain bisa memakainya lagi.
+- Kode hanya bisa ditukar saat terhubung ke server (online).
