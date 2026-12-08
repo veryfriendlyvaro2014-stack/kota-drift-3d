@@ -6,7 +6,7 @@ import { game } from './core/game.js';
 import { scene, camera, renderer, composer, quality, applyResize } from './core/renderer.js';
 import { updateTimeOfDay, updateSky } from './world/sky.js';
 import './world/textures.js';
-import { world } from './world/physics.js';
+import { world, streamStatics, staticStats } from './world/physics.js';
 import './world/city.js';
 import './world/arena.js';   // setelah city.js: arena tidak memakai rnd(), tata kota tidak bergeser
 import { props, syncProps } from './world/props.js';
@@ -41,6 +41,7 @@ function frame(now) {
   updateNet(dt);
   // Kecepatan tinggi (Knalpot Tank ~278 m/s = 4,6 m per langkah 1/60 dtk) bisa menembus dinding setebal 2 m:
   // makin cepat, langkah fisika makin kecil (CPU hanya naik saat benar-benar ngebut)
+  streamStatics(chassis.position.x, chassis.position.z);   // hanya benda statis di sekitar mobil yang aktif di fisika
   const h = state.speed > 150 ? 1 / 240 : state.speed > 75 ? 1 / 120 : 1 / 60;
   world.step(h, dt, Math.ceil(0.05 / h) + 1);
   syncLocalCar(); syncProps(); updateParticles(dt); updateFlames(dt); updateShop(dt); updateRace(dt); updateSky(chassis.position);
@@ -58,4 +59,4 @@ const go = $('go');
 go.disabled = false; go.textContent = 'MULAI MENGEMUDI';
 go.addEventListener('click', () => { initAudio(); resumeAudio(); joinGame(getProfile()); game.started = true; $('start').style.display = 'none'; });
 addEventListener('keydown', (e) => { if (!game.started && (e.code === 'Enter')) go.click(); });
-window.__g = { race, raceMessage, shop, chassis, vehicle, keys, camera, state, scene, renderer, world, drive, resetCar, props, net, remotes, get pr() { return quality.pr; }, get started() { return game.started; }, go: () => go.click() };
+window.__g = { staticStats, streamStatics, race, raceMessage, shop, chassis, vehicle, keys, camera, state, scene, renderer, world, drive, resetCar, props, net, remotes, get pr() { return quality.pr; }, get started() { return game.started; }, go: () => go.click() };
