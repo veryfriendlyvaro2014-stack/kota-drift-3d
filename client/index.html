@@ -14,6 +14,9 @@
   #speedo{right:20px;bottom:20px;padding:12px 20px;text-align:center;min-width:150px}
   #speed{font-size:58px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-1px}
   #speedo small{opacity:.7;font-size:12px;letter-spacing:2px}
+  #clock{text-align:center;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.12);white-space:nowrap}
+  #clock b{font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:1px}
+  #clock small{display:block;opacity:.7;font-size:11px;letter-spacing:.5px;margin-top:2px}
   #gear{display:inline-block;margin-top:6px;padding:2px 12px;border-radius:8px;background:var(--acc);font-weight:700;font-size:18px}
   #bar{height:5px;margin-top:8px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
   #bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3dd6ff,#ffd23d,#ff4d3d)}
@@ -62,13 +65,15 @@
   <b>W / ↑</b> Gas &nbsp; <b>S / ↓</b> Rem / mundur<br>
   <b>A D / ← →</b> Belok &nbsp; <b>Space</b> Rem tangan (drift)<br>
   <b>Shift</b> Nitro &nbsp; <b>R</b> Reset mobil<br>
-  <b>C</b> Ganti kamera &nbsp; <b>T</b> Waktu: siang/sore/malam
+  <b>C</b> Ganti kamera &nbsp; <b>F9</b> Log error<br>
+  Waktu berganti otomatis: pagi &rarr; siang &rarr; malam
 </div>
-<div id="top" class="panel"><span id="mode">Sore</span> &middot; <span id="fps">-- fps</span><span id="ping"></span></div>
+<div id="top" class="panel"><span id="fps">-- fps</span><span id="ping"></span></div>
 <div id="players" class="panel"><h2 id="players-title">PEMAIN</h2><ul id="plist"></ul></div>
 <div id="toasts" aria-live="polite"></div>
 <div id="mapw" class="panel"><canvas id="mini" width="170" height="170"></canvas></div>
 <div id="speedo" class="panel">
+  <div id="clock"><span id="clockIcon">🌅</span> <b id="clockTime">06:00</b><small id="clockInfo">Pagi</small></div>
   <div id="speed">0</div><small>KM/H</small><br>
   <span id="gear">N</span>
   <div id="bar"><i id="barfill"></i></div>
@@ -80,7 +85,7 @@
 
 <div id="start">
   <h1>KOTA <span>DRIFT</span></h1>
-  <p>Jelajahi kota 3D dengan mobil sport. Fisika suspensi nyata, drift, ramp loncat, tumpukan peti &amp; drum yang bisa ditabrak, siang-sore-malam.</p>
+  <p>Jelajahi kota 3D dengan mobil sport. Fisika suspensi nyata, drift, ramp loncat, tumpukan peti &amp; drum yang bisa ditabrak, pagi-siang-malam yang berganti otomatis.</p>
   <div id="profile">
     <input id="name" maxlength="16" placeholder="Nama kamu" autocomplete="nickname" aria-label="Nama pemain">
     <div id="colors" role="group" aria-label="Warna mobil"></div>

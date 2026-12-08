@@ -30,7 +30,7 @@ const smokeMat = new THREE.ShaderMaterial({
   fragmentShader: 'uniform sampler2D uMap; uniform vec3 uTint; varying float vA; varying float vR; varying float vT; void main(){ vec2 c=gl_PointCoord-0.5; float s=sin(vR), co=cos(vR); c=vec2(co*c.x-s*c.y, s*c.x+co*c.y)+0.5; float a=texture2D(uMap,c).a; gl_FragColor=vec4(uTint*vT,a*vA); }',
 });
 onResize(() => { smokeMat.uniforms.uScale.value = innerHeight * quality.pr * 0.5; });
-onPreset((p, i) => smokeMat.uniforms.uTint.value.setScalar(i === 2 ? 0.28 : i === 0 ? 0.7 : 0.9));
+onPreset((p) => smokeMat.uniforms.uTint.value.setScalar(p.tint));
 const smoke = new THREE.Points(pGeo, smokeMat); smoke.frustumCulled = false; scene.add(smoke);
 let pCursor = 0;
 function puff(x, y, z, vx, vy, vz, size, life, tone, grow, alpha, rise, drag) {

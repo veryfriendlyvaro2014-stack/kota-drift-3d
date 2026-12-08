@@ -7,7 +7,7 @@ Game balap/drift 3D yang berjalan langsung di browser, dibuat dengan **Three.js*
 - Mobil sport dengan fisika `RaycastVehicle`: suspensi per roda, drift, rem tangan, nitro
 - Ramp loncat, tumpukan peti, drum, dan kerucut yang bisa ditabrak
 - Asap ban saat drift, asap knalpot yang makin tebal saat gas/belok/drift/nitro, bekas ban di aspal
-- Siang / Sore / Malam (tombol `T`), bloom, bayangan lembut, pantulan lingkungan pada cat mobil
+- Waktu berganti otomatis: pagi 5 menit, siang 5 menit, malam 5 menit (peralihan mulus 30 detik), jam game di pojok kanan bawah; bloom, bayangan lembut, pantulan lingkungan pada cat mobil
 - Minimap, speedometer, suara mesin (WebAudio), tombol layar untuk HP
 - Resolusi menyesuaikan otomatis bila FPS turun
 
@@ -21,7 +21,6 @@ Game balap/drift 3D yang berjalan langsung di browser, dibuat dengan **Three.js*
 | `Shift` | Nitro |
 | `R` | Reset mobil |
 | `C` | Ganti kamera (dekat / jauh / kokpit) |
-| `T` | Ganti waktu (sore / siang / malam) |
 
 ## Menjalankan (development)
 Butuh Node.js 20+.

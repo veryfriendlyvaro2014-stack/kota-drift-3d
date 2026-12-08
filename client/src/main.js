@@ -4,7 +4,7 @@ import { setLogContext, logInfo } from './core/errorlog.js'; // harus pertama: t
 import { $ } from './core/util.js';
 import { game } from './core/game.js';
 import { scene, camera, renderer, composer, quality, applyResize } from './core/renderer.js';
-import { applyPreset, timeOfDay, PRESETS, updateSky } from './world/sky.js';
+import { updateTimeOfDay, updateSky } from './world/sky.js';
 import './world/textures.js';
 import { world } from './world/physics.js';
 import './world/city.js';
@@ -23,7 +23,6 @@ addEventListener('keydown', (e) => {
   if (typing(e)) return;
   if (e.code === 'KeyR') resetCar();
   if (e.code === 'KeyC') game.camMode = (game.camMode + 1) % 3;
-  if (e.code === 'KeyT') applyPreset((timeOfDay.idx + 1) % PRESETS.length);
 });
 
 let fpsNow = 0;
@@ -33,6 +32,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   fpsNow = Math.round(fpsNow * 0.9 + (1 / Math.max(dt, 0.001)) * 0.1);
+  updateTimeOfDay();
   drive(dt);
   updateNet(dt);
   world.step(1 / 60, dt, 5);
@@ -42,7 +42,7 @@ function frame(now) {
 }
 
 /* ====================== mulai ====================== */
-applyPreset(0);
+updateTimeOfDay();
 applyResize();
 requestAnimationFrame(frame);
 startNetwork();
