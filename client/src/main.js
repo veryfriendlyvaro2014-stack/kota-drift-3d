@@ -1,6 +1,7 @@
 // Urutan import di sini menentukan urutan pemanggilan rnd() saat membangun dunia.
 // Jangan diubah: kota harus identik dengan versi sebelumnya (dan nanti di semua client).
-import { setLogContext, logInfo } from './core/errorlog.js'; // harus pertama: tangkap error saat memuat dunia
+import { setLogContext, logInfo } from './core/errorlog.js';
+import { view, requestLandscape } from './core/viewport.js'; // harus pertama: tangkap error saat memuat dunia
 import { $ } from './core/util.js';
 import { game } from './core/game.js';
 import { scene, camera, renderer, composer, quality, applyResize } from './core/renderer.js';
@@ -54,9 +55,9 @@ updateTimeOfDay();
 applyResize();
 requestAnimationFrame(frame);
 startNetwork();
-logInfo('app', 'game dimuat', { data: { layar: `${innerWidth}x${innerHeight}`, dpr: devicePixelRatio } });
+logInfo('app', 'game dimuat', { data: { layar: `${innerWidth}x${innerHeight}`, tampilan: `${view.w}x${view.h}`, diputar: view.rotated, sentuh: view.touch, dpr: devicePixelRatio } });
 const go = $('go');
 go.disabled = false; go.textContent = 'MULAI MENGEMUDI';
-go.addEventListener('click', () => { initAudio(); resumeAudio(); joinGame(getProfile()); game.started = true; $('start').style.display = 'none'; });
+go.addEventListener('click', () => { requestLandscape(); initAudio(); resumeAudio(); joinGame(getProfile()); game.started = true; $('start').style.display = 'none'; });
 addEventListener('keydown', (e) => { if (!game.started && (e.code === 'Enter')) go.click(); });
 window.__g = { staticStats, streamStatics, race, raceMessage, shop, chassis, vehicle, keys, camera, state, scene, renderer, world, drive, resetCar, props, net, remotes, get pr() { return quality.pr; }, get started() { return game.started; }, go: () => go.click() };

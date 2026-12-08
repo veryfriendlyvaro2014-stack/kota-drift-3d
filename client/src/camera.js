@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { camera, canvas } from './core/renderer.js';
+import { view } from './core/viewport.js';
+import { toViewDelta } from '../../shared/viewport.js';
 import { clamp, lerp, damp, rr } from './core/util.js';
 import { game } from './core/game.js';
 import { keys } from './input.js';
@@ -9,7 +11,7 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmpA = new TH
 let orbit = 0, menuOrbit = 0, wasMenu = false, offsetOn = false;
 const shift = { x: 0, y: 0 };
 // di toko/bengkel: seret dengan mouse/jari untuk memutar mobil
-canvas.addEventListener('pointermove', (e) => { if (game.menu && e.buttons) menuOrbit -= e.movementX * 0.008; });
+canvas.addEventListener('pointermove', (e) => { if (game.menu && e.buttons) menuOrbit -= toViewDelta(view.rotated, e.movementX, e.movementY).x * 0.008; });   // saat tampilan diputar, sumbu seret ikut diputar
 
 // mobil digeser ke samping layar supaya tidak tertutup panel toko
 function menuCamera(dt, cp) {
@@ -23,9 +25,9 @@ function menuCamera(dt, cp) {
   camera.fov = damp(camera.fov, 44, 6, dt);
 }
 function applyShift(dt) {
-  const wide = innerWidth >= 700, on = !!game.menu;
-  shift.x = damp(shift.x, on && wide ? innerWidth * 0.15 : 0, 6, dt); shift.y = damp(shift.y, on && !wide ? innerHeight * 0.2 : 0, 6, dt);
-  if (shift.x > 0.5 || shift.y > 0.5) { camera.setViewOffset(innerWidth, innerHeight, shift.x, shift.y, innerWidth, innerHeight); offsetOn = true; }
+  const wide = view.w >= 700, on = !!game.menu;   // panel toko di kanan: HP mendatar (panel 48% lebar) menggeser mobil lebih jauh
+  shift.x = damp(shift.x, on && wide ? view.w * (view.short ? 0.22 : 0.15) : 0, 6, dt); shift.y = damp(shift.y, on && !wide ? view.h * 0.2 : 0, 6, dt);
+  if (shift.x > 0.5 || shift.y > 0.5) { camera.setViewOffset(view.w, view.h, shift.x, shift.y, view.w, view.h); offsetOn = true; }
   else if (offsetOn) { camera.clearViewOffset(); offsetOn = false; }
 }
 

@@ -2,13 +2,18 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05070b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Kota Drift - 3D Racing</title>
 <style>
-  :root{--fg:#f4f6fa;--glass:rgba(12,16,24,.55);--acc:#ff4d3d}
+  :root{--fg:#f4f6fa;--glass:rgba(12,16,24,.55);--acc:#ff4d3d;--W:100vw;--H:100vh}   /* --W/--H = ukuran tampilan (diatur viewport.js; tertukar bila HP tegak dan tampilan diputar) */
   *{box-sizing:border-box;margin:0}
   html,body{height:100%;overflow:hidden;background:#05070b;color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
-  #c{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+  html.rotated body{position:fixed;left:0;top:0;transform-origin:0 0}   /* HP tegak: <body> diputar 90° oleh viewport.js, anak position:fixed ikut */
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
   .vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.55) 100%)}
   .panel{position:fixed;background:var(--glass);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12);border-radius:14px}
   #speedo{right:20px;bottom:20px;padding:12px 20px;text-align:center;min-width:150px}
@@ -26,7 +31,7 @@
   @keyframes coinpop{0%{transform:scale(1)}40%{transform:scale(1.5);color:#fff}100%{transform:scale(1)}}
   #placePrompt{left:50%;bottom:26px;transform:translateX(-50%);padding:10px 18px;font-size:15px;z-index:6;cursor:pointer;text-align:center}
   #placePrompt b{color:#ffd23d}
-  #shopui{right:16px;top:16px;bottom:16px;width:min(420px,94vw);z-index:20;display:flex;flex-direction:column;background:rgba(10,14,22,.88);padding:0;overflow:hidden;touch-action:auto;user-select:none}
+  #shopui{right:16px;top:16px;bottom:16px;width:min(420px,94%);z-index:20;display:flex;flex-direction:column;background:rgba(10,14,22,.88);padding:0;overflow:hidden;touch-action:auto;user-select:none}
   #shopui[hidden],#placePrompt[hidden]{display:none}
   #shopui[data-kind=shop]{--k:#2bd4ff} #shopui[data-kind=garage]{--k:#ff9a2b}
   #shopui header{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.12)}
@@ -49,23 +54,23 @@
   #shopStats .row{display:flex;align-items:center;gap:8px} #shopStats .row span{width:76px;opacity:.75} #shopStats .row b{min-width:96px;text-align:right;font-variant-numeric:tabular-nums}
   #shopStats .bar{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden} #shopStats .bar i{display:block;height:100%;background:#8aa0b8;transition:width .25s}
   #shopStats .row.up .bar i{background:#3ddc84} #shopStats .row.up b{color:#7ef0b0} #shopStats .row.down .bar i{background:#ff6b5e} #shopStats .row.down b{color:#ff9a90}
-  @media (max-width:700px){#shopui{left:8px;right:8px;top:auto;bottom:8px;width:auto;height:62vh}#placePrompt{bottom:150px}
-    #shopStats{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;padding:8px 12px}#shopStats .bar{display:none}#shopStats .row span{flex:1;width:auto}#shopStats .row b{min-width:0}
-    #shopTabs{flex-wrap:nowrap;overflow-x:auto}#shopTabs button{flex:none}}
+  .narrow #shopui{left:8px;right:8px;top:auto;bottom:8px;width:auto;height:calc(var(--H)*.62)} .narrow #placePrompt{bottom:150px}
+  .narrow #shopStats{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;padding:8px 12px} .narrow #shopStats .bar{display:none} .narrow #shopStats .row span{flex:1;width:auto} .narrow #shopStats .row b{min-width:0}
+  .narrow #shopTabs{flex-wrap:nowrap;overflow-x:auto} .narrow #shopTabs button{flex:none}
   #raceNext{left:50%;top:58px;transform:translateX(-50%);padding:5px 14px;font-size:13px;z-index:4;white-space:nowrap}
-  #raceBanner{left:50%;top:84px;transform:translateX(-50%);width:min(520px,92vw);padding:14px 18px;text-align:center;z-index:40;border-color:#ffd23d;box-shadow:0 0 30px rgba(255,210,61,.35)}
+  #raceBanner{left:50%;top:84px;transform:translateX(-50%);width:min(520px,92%);padding:14px 18px;text-align:center;z-index:40;border-color:#ffd23d;box-shadow:0 0 30px rgba(255,210,61,.35)}
   .rb-title{font-size:22px;font-weight:900;color:#ffd23d;letter-spacing:1px} .rb-sub{opacity:.8;font-size:13px;margin:4px 0}
   .rb-btns{display:flex;gap:10px;justify-content:center;margin:10px 0}
   .rb-btns button{padding:10px 24px;border-radius:10px;border:0;font:800 15px system-ui;cursor:pointer;background:#3ddc84;color:#07130b}
   .rb-btns button.alt{background:rgba(255,255,255,.14);color:#fff}
   .rb-btns kbd{font:inherit;opacity:.7;margin-left:6px;padding:0 6px;border-radius:5px;background:rgba(0,0,0,.25)}
   .rb-bar{height:5px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden;margin-top:6px} .rb-bar i{display:block;height:100%;background:#ffd23d}
-  #raceCount{position:fixed;left:50%;top:32%;transform:translate(-50%,-50%);font-size:min(22vw,150px);font-weight:900;color:#fff;text-shadow:0 6px 40px rgba(0,0,0,.7);z-index:35;pointer-events:none;text-align:center;line-height:1}
-  #raceCount[hidden]{display:none} #raceCount.go{color:#3ddc84;font-size:min(16vw,110px)} #raceCount.fin{color:#ffd23d;font-size:min(10vw,64px)}
+  #raceCount{position:fixed;left:50%;top:32%;transform:translate(-50%,-50%);font-size:min(calc(var(--W)*.22),calc(var(--H)*.34),150px);font-weight:900;color:#fff;text-shadow:0 6px 40px rgba(0,0,0,.7);z-index:35;pointer-events:none;text-align:center;line-height:1}
+  #raceCount[hidden]{display:none} #raceCount.go{color:#3ddc84;font-size:min(calc(var(--W)*.16),calc(var(--H)*.26),110px)} #raceCount.fin{color:#ffd23d;font-size:min(calc(var(--W)*.1),calc(var(--H)*.16),64px)}
   #raceCount small{display:block;font-size:.35em;color:#fff;margin-top:8px}
   #raceHud{left:50%;top:14px;transform:translateX(-50%);padding:6px 18px;display:flex;gap:12px;align-items:baseline;z-index:6;font-size:16px;white-space:nowrap}
   #raceHud[hidden]{display:none} #raceHud b{font-size:30px;color:#ffd23d} #raceHud span{opacity:.7;margin-left:-8px} #raceHud em{font-style:normal;font-variant-numeric:tabular-nums} #raceHud i{font-style:normal;font-weight:700;color:#3ddc84;font-variant-numeric:tabular-nums}
-  #raceResult{left:50%;top:50%;transform:translate(-50%,-50%);width:min(480px,92vw);padding:18px 20px;z-index:36}
+  #raceResult{left:50%;top:50%;transform:translate(-50%,-50%);width:min(480px,92%);padding:18px 20px;z-index:36}
   #raceResult h3{font-size:26px;text-align:center;color:#ffd23d;margin-bottom:10px} #raceResult ol{list-style:none;padding:0;margin:0}
   #raceResult li{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:9px} #raceResult li:nth-child(odd){background:rgba(255,255,255,.05)} #raceResult li.me{background:rgba(255,210,61,.18);outline:1px solid #ffd23d}
   #raceResult li span{width:28px;text-align:center;font-size:18px} #raceResult li b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #raceResult li em{font-style:normal;opacity:.75;font-size:12.5px;font-variant-numeric:tabular-nums} #raceResult li u{text-decoration:none;color:#ffd23d;font-weight:800;min-width:64px;text-align:right}
@@ -85,7 +90,7 @@
   #help b{display:inline-block;min-width:54px;color:#ffd23d}
   #top{right:20px;top:20px;padding:8px 14px;font-size:13px;text-align:right}
   #start{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:rgba(3,5,9,.55);backdrop-filter:blur(3px);text-align:center;padding:0 16px}
-  #start h1{font-size:clamp(34px,7vw,72px);font-weight:900;letter-spacing:-2px;text-shadow:0 4px 30px rgba(0,0,0,.6)}
+  #start h1{font-size:clamp(30px,calc(var(--W)*.07),72px);font-weight:900;letter-spacing:-2px;text-shadow:0 4px 30px rgba(0,0,0,.6)}
   #start h1 span{color:var(--acc)}
   #start p{opacity:.8;max-width:520px;line-height:1.6}
   #go{cursor:pointer;border:0;border-radius:12px;padding:16px 46px;font-size:20px;font-weight:800;color:#fff;background:var(--acc);box-shadow:0 8px 30px rgba(255,77,61,.45);transition:transform .15s}
@@ -112,8 +117,40 @@
   #net{font-size:13px;opacity:.85;display:flex;align-items:center;gap:8px}
   #net i{width:8px;height:8px;border-radius:50%;background:#888}
   #net[data-s="online"] i{background:#3ddc84} #net[data-s="offline"] i{background:#ff4d3d} #net[data-s="connecting"] i{background:#ffd23d}
-  @media (pointer:coarse){#touch{display:flex}#help{display:none}#mapw{bottom:130px}#speedo{bottom:130px}}
-  @media (max-width:640px){#players{top:auto;bottom:240px;right:12px}#top{right:12px;top:12px}}
+  .touch #touch{display:flex} .touch #help{display:none}
+  .touch:not(.short) #mapw{bottom:130px} .touch:not(.short) #speedo{bottom:130px}
+  .narrow #players{top:auto;bottom:240px;right:12px} .narrow #top{right:12px;top:12px}
+  /* ===== HP mendatar (tinggi <= 520 px setelah diputar): HUD diringkas, kontrol dikecilkan ===== */
+  .short #help,.short #players{display:none !important}
+  .short #top{right:8px;top:6px;padding:3px 9px;font-size:11px;border-radius:10px}
+  .short #mapw{left:8px;top:6px;bottom:auto;padding:3px}
+  .short #mini{width:92px;height:92px}
+  .short #speedo{right:8px;top:36px;bottom:auto;padding:6px 10px;min-width:98px;border-radius:12px}
+  .short #speed{font-size:34px} .short #speedo small{font-size:9px;letter-spacing:1px}
+  .short #coins{font-size:11px;padding:0 0 4px;margin-bottom:4px} .short #coins b{font-size:15px} .short #coinHint{display:none}
+  .short #clock{margin-bottom:4px;padding-bottom:4px} .short #clock b{font-size:15px} .short #clock small{font-size:9px;margin-top:0}
+  .short #gear{font-size:13px;margin-top:2px;padding:0 8px} .short #bar{height:4px;margin-top:4px}
+  .short #toasts{top:34px} .short #toasts div{font-size:11px;padding:4px 10px}
+  .short #raceNext{top:6px;padding:3px 10px;font-size:11px}
+  .short #raceBanner{top:34px;width:min(420px,60%);padding:8px 12px} .short .rb-title{font-size:16px} .short .rb-sub{font-size:10.5px;margin:2px 0}
+  .short .rb-btns{margin:6px 0} .short .rb-btns button{padding:7px 16px;font-size:13px}
+  .short #raceHud{top:6px;padding:3px 12px;font-size:12px;gap:8px} .short #raceHud b{font-size:20px}
+  .short #raceResult{width:min(420px,78%);padding:10px 14px;max-height:92%;overflow:auto} .short #raceResult h3{font-size:18px;margin-bottom:6px}
+  .short #raceResult li{padding:3px 8px;font-size:12px} .short #raceResult p{font-size:11px;margin-top:6px}
+  .short #placePrompt{bottom:78px;padding:6px 12px;font-size:12px}
+  .short #touch{padding:0 10px 10px} .short #touch div{gap:8px} .short #touch button{width:58px;height:58px;font-size:20px}
+  .short #start{gap:8px} .short #start h1{font-size:28px;letter-spacing:-1px} .short #start>p{display:none} .short #profile{gap:7px}
+  .short #name{padding:8px 10px;font-size:14px} .short #colors{gap:6px} .short #colors button{width:24px;height:24px}
+  .short #go{padding:10px 30px;font-size:16px} .short #net{font-size:11px}
+  .short #shopui{left:auto;right:6px;top:6px;bottom:6px;width:min(48%,340px);height:auto}
+  .short #shopui header{padding:8px 10px;gap:8px} .short #shopui h2{font-size:15px} .short #shopui header small{font-size:10px}
+  .short #shopCoins{font-size:14px} .short #shopClose{width:28px;height:28px;font-size:13px}
+  .short #shopTabs{padding:6px 8px;gap:4px;flex-wrap:nowrap;overflow-x:auto} .short #shopTabs button{padding:4px 7px;font-size:10.5px;flex:none}
+  .short #shopList{padding:6px 8px;gap:6px} .short .item{padding:6px 8px;gap:6px;border-radius:10px}
+  .short .item b{font-size:12px} .short .item p{font-size:10px;margin:1px 0 3px} .short .chips span{font-size:9.5px}
+  .short .item button{padding:6px 9px;font-size:11px} .short .hint{font-size:10px} .short .unlock-row input{padding:5px 7px;font-size:11px}
+  .short #shopStats{display:grid;grid-template-columns:1fr 1fr;gap:1px 10px;padding:6px 8px;font-size:10px}
+  .short #shopStats .bar{display:none} .short #shopStats .row span{flex:1;width:auto} .short #shopStats .row b{min-width:0}
 </style>
 </head>
 <body>

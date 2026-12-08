@@ -1,3 +1,4 @@
+import { view } from '../core/viewport.js';
 import * as THREE from 'three';
 import { scene, quality, onResize } from '../core/renderer.js';
 import { rnd, rr, lerp, Y } from '../core/util.js';
@@ -25,11 +26,11 @@ pGeo.setAttribute('position', dyn(pPos, 3)); pGeo.setAttribute('aSize', dyn(pSiz
 pGeo.setAttribute('aRot', dyn(pRot, 1)); pGeo.setAttribute('aTone', dyn(pTone, 1));
 const smokeMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
-  uniforms: { uMap: { value: cloudTex }, uScale: { value: innerHeight * quality.pr * 0.5 }, uTint: { value: new THREE.Color(0.7, 0.7, 0.7) } },
+  uniforms: { uMap: { value: cloudTex }, uScale: { value: view.h * quality.pr * 0.5 }, uTint: { value: new THREE.Color(0.7, 0.7, 0.7) } },
   vertexShader: 'attribute float aSize; attribute float aAlpha; attribute float aRot; attribute float aTone; varying float vA; varying float vR; varying float vT; uniform float uScale; void main(){ vA=aAlpha; vR=aRot; vT=aTone; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=aSize*uScale/max(-mv.z,0.1); gl_Position=projectionMatrix*mv; }',
   fragmentShader: 'uniform sampler2D uMap; uniform vec3 uTint; varying float vA; varying float vR; varying float vT; void main(){ vec2 c=gl_PointCoord-0.5; float s=sin(vR), co=cos(vR); c=vec2(co*c.x-s*c.y, s*c.x+co*c.y)+0.5; float a=texture2D(uMap,c).a; gl_FragColor=vec4(uTint*vT,a*vA); }',
 });
-onResize(() => { smokeMat.uniforms.uScale.value = innerHeight * quality.pr * 0.5; });
+onResize(() => { smokeMat.uniforms.uScale.value = view.h * quality.pr * 0.5; });
 onPreset((p) => smokeMat.uniforms.uTint.value.setScalar(p.tint));
 const smoke = new THREE.Points(pGeo, smokeMat); smoke.frustumCulled = false; scene.add(smoke);
 let pCursor = 0;

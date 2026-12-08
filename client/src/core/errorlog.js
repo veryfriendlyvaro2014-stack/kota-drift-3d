@@ -4,6 +4,7 @@
 // - panel debug: tekan F9 (atau klik lencana merah) untuk melihat, menyalin, atau mengirim log
 // Modul ini harus diimport PALING AWAL di main.js supaya error saat memuat dunia ikut tertangkap.
 import { createLogCore } from '../../../shared/errorlog-core.js';
+import { view } from './viewport.js';
 
 const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : 'dev';
 const ENDPOINT = '/api/log';
@@ -18,7 +19,7 @@ const core = createLogCore({ context: () => { try { return ctxFn(); } catch { re
 export const errorLog = core;
 export const diag = { text: '', at: 0 };   // hasil diagnosa jaringan terakhir (ditampilkan di panel)
 
-const meta = () => ({ sid: SID, v: BUILD, ua: navigator.userAgent.slice(0, 160), w: `${innerWidth}x${innerHeight}` });
+const meta = () => ({ sid: SID, v: BUILD, ua: navigator.userAgent.slice(0, 160), w: `${view.w}x${view.h}${view.rotated ? 'r' : ''}` });
 
 /* ---------------- API untuk modul lain ---------------- */
 export const logError = (cat, msg, extra) => core.add('error', cat, msg, extra);
@@ -108,8 +109,10 @@ const LV = { error: '#ff6b5e', warn: '#ffd23d', info: '#6bd0ff' };
 function ensureUi() {
   if (panel) return;
   const st = document.createElement('style');
-  st.textContent = `#errbadge{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:30;background:#c0392b;color:#fff;border:0;border-radius:20px;padding:6px 14px;font:600 12px system-ui;cursor:pointer;display:none;box-shadow:0 4px 18px rgba(0,0,0,.5)}
-#errpanel{position:fixed;inset:auto 16px 16px 16px;max-width:760px;margin:0 auto;max-height:62vh;z-index:31;display:none;flex-direction:column;background:rgba(10,13,20,.94);border:1px solid rgba(255,255,255,.18);border-radius:12px;color:#e8ecf2;font:12px/1.5 ui-monospace,Consolas,monospace;user-select:text;-webkit-user-select:text;touch-action:auto}
+  st.textContent = `html.short #errbadge{bottom:6px !important;padding:3px 10px !important;font-size:10px !important}
+html.short #errpanel{inset:auto 6px 6px 6px;max-height:calc(var(--H,100vh)*.74);font-size:11px}
+#errbadge{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:30;background:#c0392b;color:#fff;border:0;border-radius:20px;padding:6px 14px;font:600 12px system-ui;cursor:pointer;display:none;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+#errpanel{position:fixed;inset:auto 16px 16px 16px;max-width:760px;margin:0 auto;max-height:calc(var(--H,100vh)*.62);z-index:31;display:none;flex-direction:column;background:rgba(10,13,20,.94);border:1px solid rgba(255,255,255,.18);border-radius:12px;color:#e8ecf2;font:12px/1.5 ui-monospace,Consolas,monospace;user-select:text;-webkit-user-select:text;touch-action:auto}
 #errpanel header{display:flex;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid rgba(255,255,255,.12);flex-wrap:wrap}
 #errpanel header b{flex:1;font:700 13px system-ui}
 #errpanel button{background:#27303f;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:3px 9px;font:12px system-ui;cursor:pointer}
