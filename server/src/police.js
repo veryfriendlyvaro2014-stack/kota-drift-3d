@@ -3,7 +3,7 @@
 //
 // Polisi HANYA di jembatan & Pulau Polisi (Room hanya menandai pemain di zona itu sebagai boleh dikejar); kota aman.
 // Alur satu pemain: ngebut > CHASE_KMH selama TRIGGER_S -> dikejar (polisi muncul 150-280 m di jembatan/pulau, mengejar lewat jalan)
-//   -> ditangkap bila polisi <= ARREST_DIST dan pelan <= ARREST_KMH selama ARREST_S
+//   -> ditangkap bila ada polisi <= ARREST_DIST selama ARREST_S (kecepatan berapa pun: ngebut di jembatan = tertangkap)
 //   -> atau lolos bila jauh (> ESCAPE_DIST selama ESCAPE_S) / sudah tenang (< CHASE_KMH selama CALM_S dan polisi jauh).
 import { POLICE, NODES, nearestNode, route, onRoad, onIsland, BRIDGE, ROAD_END_X } from '../../shared/bridge.js';
 import { E } from '../../shared/map.js';
@@ -55,7 +55,7 @@ export class PoliceDirector {
       if (!mine.length) { this.endChase(id, ev); continue; }
       const near = Math.min(...mine.map((c) => dist(c, p)));
       ch.since += dt;
-      ch.arrestT = near <= POLICE.ARREST_DIST && p.kmh <= POLICE.ARREST_KMH ? ch.arrestT + dt : 0;
+      ch.arrestT = near <= POLICE.ARREST_DIST ? ch.arrestT + dt : 0;
       ch.farT = near > POLICE.ESCAPE_DIST ? ch.farT + dt : 0;
       ch.calmT = p.kmh < POLICE.CHASE_KMH && near > POLICE.CALM_DIST ? ch.calmT + dt : 0;
       if (ch.arrestT >= POLICE.ARREST_S) { ev.push({ e: 'arrest', id, name: ch.name }); this.endChase(id, ev, true); this.cool.set(id, POLICE.COOLDOWN_MS / 1000 + POLICE.ARREST_MS / 1000); }

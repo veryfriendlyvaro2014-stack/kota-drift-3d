@@ -52,6 +52,13 @@ test('tertangkap: berhenti dengan polisi mendekat -> event arrest, mobil dilepas
   assert.equal(d.chases.size, 0, 'kebal setelah ditangkap');
 });
 
+test('ngebut di jembatan tetap tertangkap: target melaju 150 km/j (lebih lambat dari polisi) disusul dan ditangkap tanpa berhenti', () => {
+  const d = new PoliceDirector({ rng: mulberry(21) }), p = mk(1, 420, 30, 150), w = world(p);
+  let arrest = null;
+  step(d, w, 40, 0.05, () => { p.x = Math.min(ROAD_END_X, p.x + 41.7 * 0.05); p.vx = 41.7; p.kmh = 150; }).forEach((e) => { if (e.e === 'arrest') arrest = e; });
+  assert.ok(arrest, 'tertangkap walau tidak berhenti'); assert.equal(arrest.id, 1);
+});
+
 test('lolos: polisi tertinggal jauh -> event escape; tenang lama (polisi jauh) juga lolos', () => {
   const frozen = () => (d) => { for (const c of d.cars) if (c.on) { c.x = 400; c.z = 30; c.speed = 0; } };
   const d = new PoliceDirector({ rng: mulberry(9) }), p = mk(1, 450, 30, 150), w = world(p);
@@ -72,7 +79,7 @@ test('pool 4 mobil: pengejaran pertama 4, kedua dibagi 2, ketiga/keempat 1, keli
   const d = new PoliceDirector({ rng: mulberry(2) });
   const ps = [1, 2, 3, 4, 5].map((i) => mk(i, 380 + i * 100, 30, 0));
   const w = world(...ps);
-  const trig = (p) => { p.kmh = 160; step(d, w, 3, 0.05); };
+  const trig = (p) => { p.kmh = 160; step(d, w, 3, 0.05, () => d.cars.forEach((c) => { c.speed = 0; })); };   // mobil diam: yang diuji hanya pembagian pool, bukan penangkapan
   trig(ps[0]); assert.equal(d.carsOf(1).length, 4);
   trig(ps[1]); assert.deepEqual([d.carsOf(1).length, d.carsOf(2).length], [2, 2]);
   trig(ps[2]); assert.equal(d.carsOf(3).length >= 1, true);
