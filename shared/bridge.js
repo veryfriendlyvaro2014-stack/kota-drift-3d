@@ -33,18 +33,21 @@ export function inBounds(x, z) {
   if (x > CITY_LIMIT - 1 && x < ISLAND.X0 + 1 && Math.abs(z - BRIDGE.Z) <= BRIDGE.HALF_DECK + 3) return true;   // jembatan
   return x >= ISLAND.X0 - 1 && x <= ISLAND.X1 + 4 && z >= ISLAND.Z0 - 4 && z <= ISLAND.Z1 + 4;             // pulau
 }
+// Polisi HANYA beraksi di jembatan dan Pulau Polisi (kota aman). Zona dimulai sedikit sebelum gerbang.
+export const ZONE_X0 = BRIDGE.X0 - 4;
+export const inChaseZone = (x, z) => x >= ZONE_X0 && inBounds(x, z);
 export const onIsland = (x, z) => x >= ISLAND.X0 && x <= ISLAND.X1 && z >= ISLAND.Z0 && z <= ISLAND.Z1;
 
 /* ---------------- polisi ---------------- */
 export const POLICE = {
   MAX: 4,                      // jumlah mobil polisi di seluruh dunia
   ID0: 250,                    // id snapshot 250..253 (id pemain dibatasi 1..199)
-  CHASE_KMH: 110,              // di atas ini terus-menerus = dikejar
+  CHASE_KMH: 100,              // di atas ini terus-menerus di jembatan/pulau = dikejar
   TRIGGER_S: 2.5,
   SPEED: 48,                   // m/s (173 km/jam) kecepatan maksimum polisi
-  ARREST_KMH: 45, ARREST_DIST: 14, ARREST_S: 1.2,
+  ARREST_DIST: 14, ARREST_S: 1.2,   // tertangkap: ada polisi sedekat ini selama sekian detik (kecepatan berapa pun)
   ESCAPE_DIST: 320, ESCAPE_S: 8, CALM_S: 25, CALM_DIST: 60,
-  SPAWN_MIN: 200, SPAWN_MAX: 300,
+  SPAWN_MIN: 150, SPAWN_MAX: 280,   // polisi muncul di jembatan/pulau, sejauh ini dari pemain
   COOLDOWN_MS: 60000,          // setelah ditangkap / lolos: tidak dikejar lagi selama ini
   ARREST_MS: 17000,            // lama sinematik penangkapan sebelum dilepas
 };
@@ -60,7 +63,7 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
   if (i + 1 < N) link(NODES[key(i, j)], NODES[key(i + 1, j)]);
   if (j + 1 < N) link(NODES[key(i, j)], NODES[key(i, j + 1)]);
 }
-// jembatan: dari persimpangan paling timur di jalan z=30 (i = N-1, C[j] = BRIDGE.Z) ke ujung jembatan
+// jembatan + jalan pulau: dari persimpangan paling timur di jalan z=30 (i = N-1, C[j] = BRIDGE.Z) sampai dekat tepi timur pulau
 const EAST = NODES[key(N - 1, C.indexOf(BRIDGE.Z))];
 {
   let prev = EAST;
@@ -68,7 +71,10 @@ const EAST = NODES[key(N - 1, C.indexOf(BRIDGE.Z))];
     const n = { i: -1, j: -1, x, z: BRIDGE.Z, adj: [] }; NODES.push(n); link(prev, n); prev = n;
   }
   const end = { i: -1, j: -1, x: BRIDGE.X1 - 6, z: BRIDGE.Z, adj: [] }; NODES.push(end); link(prev, end);
+  prev = end;
+  for (let x = ISLAND.X0 + 34; x <= ISLAND.X1 - 26; x += 40) { const n = { i: -1, j: -1, x, z: BRIDGE.Z, adj: [] }; NODES.push(n); link(prev, n); prev = n; }
 }
+export const ROAD_END_X = ISLAND.X1 - 20;   // ujung jalan pulau: batas gerak polisi
 NODES.forEach((n, idx) => { n.id = idx; });
 
 export function nearestNode(x, z) {
@@ -79,7 +85,7 @@ export function nearestNode(x, z) {
 // jalan terdekat dalam jarak `tol` (m) dari titik? (x di jalan sejajar sumbu z, atau z di jalan sejajar sumbu x)
 export function onRoad(x, z, tol = 9) {
   if (Math.abs(x) <= E + 1 && Math.abs(z) <= E + 1) return C.some((c) => Math.abs(x - c) <= tol) || C.some((c) => Math.abs(z - c) <= tol);
-  return x > E && x < BRIDGE.X1 && Math.abs(z - BRIDGE.Z) <= tol;
+  return x > E && x < ROAD_END_X && Math.abs(z - BRIDGE.Z) <= tol;
 }
 
 // rute terpendek (BFS) dari simpul a ke simpul b; mengembalikan daftar simpul termasuk a dan b
