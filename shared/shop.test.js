@@ -203,7 +203,7 @@ test('unlock: hanya part bergerbang yang bisa dibuka; data simpanan dibersihkan'
 
 test('statistik loadout: standar = netral, part menumpuk, api = nilai tertinggi', () => {
   const base = computeStats(createSave().equipped);
-  assert.deepEqual(base, { power: 1, accel: 1, drag: 1, down: 1, thrust: 0, flame: 0, tone: 0, grip: 1, steer: 1 });
+  assert.deepEqual(base, { power: 1, accel: 1, drag: 1, down: 1, thrust: 0, flame: 0, tone: 0, grip: 1, steer: 1, downF: 0.5, downR: 0.5 });
   const eq = { ...createSave().equipped, exhaust: 'ex-hyper', engine: 'en-3', gearbox: 'gb-3', front: 'fr-carbon', spoiler: 'sp-ultra' };
   const s = computeStats(eq);
   assert.ok(Math.abs(s.power - 1.18 * 1.45) < 1e-9);

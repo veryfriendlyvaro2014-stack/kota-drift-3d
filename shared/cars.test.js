@@ -53,3 +53,27 @@ test('stat mobil: mobil awal netral; lebih mahal = lebih kencang & akurat; part 
 test('carAt: indeks di luar jangkauan jatuh ke mobil awal', () => {
   assert.equal(carAt(-1).id, DEFAULT_CAR); assert.equal(carAt(99).id, DEFAULT_CAR); assert.equal(carAt(2).id, 'muscle'); assert.equal(carAt('1').id, DEFAULT_CAR);
 });
+
+test('downforce: dibagi per sumbu menurut lokasi part, ditambah bawaan mobil', async () => {
+  const { downforceAt, gripFromDown, inducedDrag, DOWNFORCE_CAP } = await import('./shop.js');
+  const l = createSave().equipped;
+  const base = computeStats(l);
+  assert.equal(base.down, 1); assert.equal(base.downF, 0.5); assert.equal(base.downR, 0.5);
+  const wing = computeStats({ ...l, spoiler: 'sp-ultra' });          // belakang
+  assert.ok(wing.downR > wing.downF); assert.ok(Math.abs(wing.down - (wing.downF + wing.downR)) < 1e-9);
+  const split = computeStats({ ...l, front: 'fr-split' });           // depan
+  assert.ok(split.downF > split.downR);
+  const skirt = computeStats({ ...l, skirts: 'sk-carbon' });         // rata
+  assert.equal(skirt.downF, skirt.downR);
+  assert.ok(computeStats(l, 'gtr').down > computeStats(l, 'coupe').down);
+  // gaya: nol saat diam, naik dengan kecepatan, dibagi sesuai sumbu, dibatasi
+  assert.equal(downforceAt(0, wing).total, 0);
+  const a = downforceAt(40, wing), b = downforceAt(80, wing);
+  assert.ok(b.total > a.total * 3.9 && a.rear > a.front);
+  assert.ok(Math.abs(a.front + a.rear - a.total) < 1e-9);
+  assert.ok(downforceAt(1000, wing).total <= DOWNFORCE_CAP + 1e-9);
+  assert.ok(Math.abs(downforceAt(60, split).front - downforceAt(60, split).total * split.downF / split.down) < 1e-9);
+  // cengkeraman dari downforce: tidak ada saat diam, ada di kecepatan tinggi
+  assert.equal(gripFromDown(0), 1); assert.ok(gripFromDown(4000) > 1.3);
+  assert.equal(inducedDrag(base), 1); assert.ok(inducedDrag(wing) > 1);
+});

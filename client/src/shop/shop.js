@@ -114,6 +114,7 @@ function renderStats() {
     statRow('Top speed', top(a), top(b), chg(top(a), top(b), (v) => `${v} km/h`), 1100) +
     statRow('Dorongan', a.thrust, b.thrust, chg(a.thrust, b.thrust, (v) => (v ? `${Math.round(v / 1000)} kN` : '-')), 33000) +
     statRow('Downforce', a.down, b.down, chg(a.down, b.down, (v) => `${Math.round(v * 100)}%`), 2) +
+    statRow('Beban depan', a.downF / a.down, b.downF / b.down, chg(a.downF / a.down, b.downF / b.down, (v) => `${Math.round(v * 100)}% depan / ${Math.round((1 - v) * 100)}% belakang`), 1) +
     statRow('Api', a.flame, b.flame, chg(a.flame, b.flame, (v) => FLAME[v]), 4) +
     statRow('Suara', a.tone, b.tone, chg(a.tone, b.tone, (v) => TONE[v]), 4);
 }
