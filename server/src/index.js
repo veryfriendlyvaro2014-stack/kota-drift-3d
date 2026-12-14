@@ -4,6 +4,8 @@ import { Room } from './room.js';
 import { createDb } from './db.js';
 import { createApp } from './api.js';
 import { createMailer } from './auth/mailer.js';
+import { createEconomy } from './economy.js';
+import { Tickets } from './auth/tickets.js';
 import { MAX_PLAYERS, PROTOCOL_VERSION } from '../../shared/constants.js';
 
 const PORT = Number(process.env.PORT) || 3001;
@@ -15,17 +17,22 @@ const fatal = (kind) => (err) => { console.error(new Date().toISOString(), `[FAT
 process.on('uncaughtException', fatal('uncaughtException'));
 process.on('unhandledRejection', fatal('unhandledRejection'));
 
-const room = new Room({ log, unlock: process.env.UNLOCK_CODES });
-log(`kode akses terpasang: ${room.unlockBook.size}`);   // jumlahnya saja; isi kode tidak dicatat
-
 // database akun (opsional; lihat db.js). Mati/tidak ada -> multiplayer tetap berjalan.
 const db = createDb({ url: process.env.DATABASE_URL, dir: new URL('../migrations/', import.meta.url), log });
 db.start();
 
+// REQUIRE_AUTH=1: hanya pemain berakun (tiket dari /api/ws-ticket) yang boleh masuk room; koin disimpan di akun oleh server
+const requireAuth = process.env.REQUIRE_AUTH === '1';
+const tickets = new Tickets();
+let economy = null;   // diisi setelah room ada (butuh unlockBook milik room)
+const room = new Room({ log, unlock: process.env.UNLOCK_CODES, tickets, requireAuth, credit: (uid, n) => economy.credit(uid, n) });
+economy = createEconomy({ db, unlockBook: room.unlockBook, unlockLimit: room.unlockLimit, tickets, requireVerified: process.env.REQUIRE_VERIFIED === '1', log });
+log(`kode akses terpasang: ${room.unlockBook.size}; wajib login: ${requireAuth}; wajib verifikasi email: ${process.env.REQUIRE_VERIFIED === '1'}`);   // jumlahnya saja; isi kode tidak dicatat
+
 const mailer = createMailer({ smtpUrl: process.env.SMTP_URL, from: process.env.MAIL_FROM || undefined, publicUrl: process.env.PUBLIC_URL || undefined, log });
 log(`email: mode ${mailer.mode}`);
 const app = createApp({
-  db, mailer, log,
+  db, mailer, log, extend: economy,
   health: () => ({ ok: true, players: room.players.size, max: MAX_PLAYERS, protocol: PROTOCOL_VERSION, db: db.status }),
 });
 const server = http.createServer(app);
