@@ -152,14 +152,21 @@ export function earn(earner, save, dt, speedKmh) {
 }
 
 /* ---------------- performa dari loadout ---------------- */
+// Downforce part jatuh ke sumbu tempatnya terpasang: bumper depan & kap -> depan; bumper belakang & spoiler -> belakang; skirt -> rata.
+// Hasilnya keseimbangan mobil: depan lebih berat = belokan tajam tapi buritan ringan; belakang lebih berat = stabil tapi understeer.
+const DOWN_AXLE = { front: 'F', hood: 'F', rear: 'R', spoiler: 'R' };
+function addDown(s, slotId, d) {
+  const a = DOWN_AXLE[slotId];
+  if (a === 'F') s.downF += d; else if (a === 'R') s.downR += d; else { s.downF += d / 2; s.downR += d / 2; }
+}
 export function computeStats(loadout, carId = DEFAULT_CAR) {
   const cs = (CAR_BY_ID[carId] || CAR_BY_ID[DEFAULT_CAR]).stats;   // bawaan mobil: dikalikan dengan efek part
-  const s = { power: cs.power, accel: 1, drag: 1, down: 1, thrust: 0, flame: 0, tone: 0, grip: cs.grip, steer: cs.steer };
+  const s = { power: cs.power, accel: 1, drag: 1, down: 1 + cs.down, thrust: 0, flame: 0, tone: 0, grip: cs.grip, steer: cs.steer, downF: 0.5 + cs.down / 2, downR: 0.5 + cs.down / 2 };
   for (const slot of SLOTS) {
     const it = ITEM_BY_ID[loadout[slot.id]];
     if (!it) continue;
     const f = it.fx || {};
-    s.power *= f.power ?? 1; s.accel *= f.accel ?? 1; s.drag *= f.drag ?? 1; s.down += f.down ?? 0; s.thrust += f.thrust ?? 0;
+    s.power *= f.power ?? 1; s.accel *= f.accel ?? 1; s.drag *= f.drag ?? 1; s.down += f.down ?? 0; addDown(s, slot.id, f.down ?? 0); s.thrust += f.thrust ?? 0;
     s.flame = Math.max(s.flame, f.flame ?? 0); s.tone = Math.max(s.tone, f.tone ?? 0);
   }
   return s;
@@ -173,3 +180,15 @@ export const SIM_MAX_SPEED = 300;
 // batas gaya downforce (N). Downforce naik kuadrat terhadap kecepatan; di atas ~29 kN (kapasitas suspensi) sasis menghantam aspal dan
 // kecepatan anjlok berulang. Simulasi (15.000 N tidak stabil; 6.000 dan 10.000 N stabil) -> 8.000 N. Mobil standar tidak terpengaruh.
 export const DOWNFORCE_CAP = 8000;
+
+// Gaya downforce (N) di tiap sumbu pada kecepatan tertentu (m/s): kuadrat terhadap kecepatan, dibatasi DOWNFORCE_CAP,
+// dibagi menurut s.downF / s.downR. Mobil standar di 100 km/jam ~270 N (hampir tidak terasa), di 300 km/jam ~2.4 kN.
+export function downforceAt(speed, s) {
+  const total = Math.min(speed * speed * 0.35 * s.down, DOWNFORCE_CAP), share = s.downF / (s.downF + s.downR);
+  return { front: total * share, rear: total * (1 - share), total };
+}
+// Cengkeraman tambahan dari downforce nyata di sumbu itu (berat mobil 600 kg ~ 5.900 N): 0 saat diam, naik dengan kecepatan.
+export const GRIP_PER_WEIGHT = 0.6, CAR_WEIGHT_N = 5900;
+export const gripFromDown = (force) => 1 + (GRIP_PER_WEIGHT * force) / CAR_WEIGHT_N;
+// Downforce besar = hambatan induksi lebih besar (top speed turun sedikit): pengali pada hambatan udara
+export const inducedDrag = (s) => 1 + Math.max(0, s.down - 1) * 0.04;

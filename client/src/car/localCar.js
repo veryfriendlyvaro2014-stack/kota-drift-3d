@@ -7,7 +7,7 @@ import { keys, touch } from '../input.js';
 import { updateAudio, impactSound, popSound } from '../audio.js';
 import { emitCarFx, newFxTimers } from '../fx/carFx.js';
 import { createCarVisual } from './carModel.js';
-import { SIM_MAX_SPEED, DOWNFORCE_CAP } from '../../../shared/shop.js';
+import { SIM_MAX_SPEED, downforceAt, gripFromDown, inducedDrag } from '../../../shared/shop.js';
 
 const FWD_SIGN = -1;           // depan model = -X, gaya maju = negatif
 
@@ -35,7 +35,7 @@ chassis.addEventListener('collide', (e) => {
 /* ====================== simulasi mobil ====================== */
 const ENGINE = 2200, BRAKE = 70, GEAR_MAX = [16, 28, 40, 52, 66, 85];
 // pengaruh part dari toko (shared/shop.js computeStats); netral = mobil standar
-export const tune = { power: 1, accel: 1, drag: 1, down: 1, thrust: 0, flame: 0, tone: 0, grip: 1, steer: 1 };   // grip/steer dari mobil yang dipilih (shared/cars.js)
+export const tune = { power: 1, accel: 1, drag: 1, down: 1, thrust: 0, flame: 0, tone: 0, grip: 1, steer: 1, downF: 0.5, downR: 0.5 };   // grip/steer dari mobil yang dipilih (shared/cars.js)
 export const setTune = (s) => Object.assign(tune, s);
 let demoT = 0, demoPrev = false;   // saat berada di menu toko/bengkel: peragakan asap & api knalpot
 let steer = 0, flipT = 0;
@@ -64,11 +64,18 @@ let resetFlag = false;
 // pada kecepatan tinggi langkah fisika diperkecil (lihat main.js), sehingga gaya akan berkurang berkali lipat.
 const aero = { th: false, boost: false };
 const FWD_LOCAL = new CANNON.Vec3(-1, 0, 0), thrustDir = new CANNON.Vec3();
+const AXLE_F = new CANNON.Vec3(-1.35, 0, 0), AXLE_R = new CANNON.Vec3(1.35, 0, 0), relF = new CANNON.Vec3(), relR = new CANNON.Vec3();
 world.addEventListener('preStep', () => {
   const v = chassis.velocity, sp = v.length();
   if (sp > SIM_MAX_SPEED) v.scale(SIM_MAX_SPEED / sp, v);   // batas keras 1080 km/jam: fisika stabil & di bawah batas validasi server
   const speed = Math.min(sp, SIM_MAX_SPEED);
-  tmpV.set(-v.x * speed * 0.9 * tune.drag, -Math.min(speed * speed * 0.35 * tune.down, DOWNFORCE_CAP), -v.z * speed * 0.9 * tune.drag); chassis.applyForce(tmpV);
+  const dk = 0.9 * tune.drag * inducedDrag(tune);   // downforce besar -> hambatan sedikit lebih besar
+  tmpV.set(-v.x * speed * dk, 0, -v.z * speed * dk); chassis.applyForce(tmpV);
+  // downforce ditekan di titik sumbu depan & belakang (bukan di pusat) supaya keseimbangan part terasa di kemudi
+  const df = downforceAt(speed, tune);
+  chassis.quaternion.vmult(AXLE_F, relF); chassis.quaternion.vmult(AXLE_R, relR);
+  tmpV.set(0, -df.front, 0); chassis.applyForce(tmpV, relF);
+  tmpV.set(0, -df.rear, 0); chassis.applyForce(tmpV, relR);
   if (aero.th && tune.thrust > 0) {   // dorongan langsung ke arah depan mobil (tidak lewat ban, jadi tidak ada wheelspin)
     chassis.quaternion.vmult(FWD_LOCAL, thrustDir);
     const k = tune.thrust * (aero.boost ? 1.2 : 1);
@@ -100,9 +107,10 @@ export function drive(dt) {
   vehicle.applyEngineForce(0, 0); vehicle.applyEngineForce(0, 1); vehicle.applyEngineForce(eng, 2); vehicle.applyEngineForce(eng, 3);
   vehicle.setBrake(brk * 0.6, 0); vehicle.setBrake(brk * 0.6, 1);
   const rb = hb ? BRAKE * 1.8 : brk * 0.4; vehicle.setBrake(rb, 2); vehicle.setBrake(rb, 3);
-  const grip = (1 + (tune.down - 1) * 0.12) * tune.grip;   // downforce aero menambah cengkeraman
-  const rg = (hb ? 0.65 : 1.7) * grip; vehicle.wheelInfos[2].frictionSlip = vehicle.wheelInfos[3].frictionSlip = rg;
-  vehicle.wheelInfos[0].frictionSlip = vehicle.wheelInfos[1].frictionSlip = 2.0 * grip;
+  // cengkeraman naik dengan downforce NYATA di tiap sumbu (0 saat pelan, besar saat ngebut)
+  const df = downforceAt(speed, tune), gripF = gripFromDown(df.front) * tune.grip, gripR = gripFromDown(df.rear) * tune.grip;
+  const rg = (hb ? 0.65 : 1.7) * gripR; vehicle.wheelInfos[2].frictionSlip = vehicle.wheelInfos[3].frictionSlip = rg;
+  vehicle.wheelInfos[0].frictionSlip = vehicle.wheelInfos[1].frictionSlip = 2.0 * gripF;
   // hambatan udara & downforce
   aero.th = !!th && !hold; aero.boost = !!boost;   // gaya hambat/downforce/dorongan diterapkan di preStep (tiap sub-langkah)
   // auto reset kalau terbalik
