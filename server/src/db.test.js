@@ -76,7 +76,7 @@ test('createDb dengan DB tak terjangkau: status down (tidak melempar), dicoba ul
   const db = createDb({ url: 'postgres://u:p@127.0.0.1:1/x', dir, log: (m) => logs.push(m), retryMs: 20 });
   assert.equal(db.status, 'connecting');
   db.start();
-  await new Promise((r) => setTimeout(r, 300));
+  for (let i = 0; i < 100 && logs.filter((l) => l.includes('belum siap')).length < 2; i++) await new Promise((r) => setTimeout(r, 30));   // tunggu 2 percobaan (tahan beban CPU)
   assert.equal(db.status, 'down');
   assert.ok(logs.filter((l) => l.includes('belum siap')).length >= 2, 'mencoba ulang');
   await db.close();

@@ -19,6 +19,14 @@ jobs:
   check:
     name: Cek kode & build
     runs-on: ubuntu-latest
+    # Postgres sungguhan untuk tes integrasi API (server/src/api.test.js); tanpa ini tes itu dilewati
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: test, POSTGRES_PASSWORD: test, POSTGRES_DB: test }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U test" --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +35,8 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Tes protokol & server
+        env:
+          TEST_DATABASE_URL: postgres://test:test@localhost:5432/test
         run: npm test
       - name: Build client
         run: npm run build
@@ -118,6 +128,9 @@ jobs:
           health=$(curl -fsS --retry 8 --retry-delay 2 "http://$DEPLOY_HOST/ws/health")
           echo "health: $health"
           echo "$health" | grep -q '"ok":true'
+          # Express hidup: /api/me tanpa sesi harus 401 berbentuk JSON (bukan 404/502 dari nginx)
+          me=$(curl -s -o /dev/null -w '%{http_code}' "http://$DEPLOY_HOST/api/me")
+          echo "api/me: $me"; test "$me" = 401
           # database: hanya diperingatkan (multiplayer tidak bergantung padanya), tapi harus terlihat di log deploy
           echo "$health" | grep -q '"db":"ok"' || echo "::warning::database belum 'ok' (lihat /ws/health)"
           code=$( { curl -s -m 4 -o /dev/null -D - -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: x3JJHMbDL1EzLkh9GBhXDw==' "http://$DEPLOY_HOST/ws" || true; } | head -1 )

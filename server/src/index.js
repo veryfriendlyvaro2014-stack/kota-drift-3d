@@ -2,6 +2,8 @@ import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import { Room } from './room.js';
 import { createDb } from './db.js';
+import { createApp } from './api.js';
+import { createMailer } from './auth/mailer.js';
 import { MAX_PLAYERS, PROTOCOL_VERSION } from '../../shared/constants.js';
 
 const PORT = Number(process.env.PORT) || 3001;
@@ -20,14 +22,13 @@ log(`kode akses terpasang: ${room.unlockBook.size}`);   // jumlahnya saja; isi k
 const db = createDb({ url: process.env.DATABASE_URL, dir: new URL('../migrations/', import.meta.url), log });
 db.start();
 
-const server = http.createServer((req, res) => {
-  if (req.url === '/health' || req.url === '/ws/health') {
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ ok: true, players: room.players.size, max: MAX_PLAYERS, protocol: PROTOCOL_VERSION, db: db.status }));
-    return;
-  }
-  res.writeHead(404).end();
+const mailer = createMailer({ smtpUrl: process.env.SMTP_URL, from: process.env.MAIL_FROM || undefined, publicUrl: process.env.PUBLIC_URL || undefined, log });
+log(`email: mode ${mailer.mode}`);
+const app = createApp({
+  db, mailer, log,
+  health: () => ({ ok: true, players: room.players.size, max: MAX_PLAYERS, protocol: PROTOCOL_VERSION, db: db.status }),
 });
+const server = http.createServer(app);
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 wss.on('connection', (ws, req) => {
@@ -40,7 +41,7 @@ server.listen(PORT, HOST, () => log(`Kota Drift server: ws://${HOST || 'localhos
 
 function shutdown() {
   log('mematikan server...');
-  room.close(); db.close();
+  room.close(); app.close(); db.close();
   for (const ws of wss.clients) ws.close(1001, 'server restart');
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1500).unref();
