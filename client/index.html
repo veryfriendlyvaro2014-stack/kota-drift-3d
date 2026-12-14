@@ -108,6 +108,35 @@
   #car-btn{cursor:pointer;border:0;border-radius:9px;padding:8px 16px;font-size:13px;font-weight:800;color:#111;background:#ffd23d} #car-btn:disabled{opacity:.55;cursor:default;background:#8a8f99}
   #car-btn.use{background:#3ddc84}
   #car-msg{font-size:11.5px;color:#ff9a4a;min-height:14px}
+  .off{display:none!important}
+  #acct{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px;font-size:13px;opacity:.95}
+  #acct b{font-weight:800} #acct small{opacity:.6}
+  #acct button{cursor:pointer;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;border-radius:8px;padding:5px 10px;font-size:12px}
+  #acct button:hover{background:rgba(255,255,255,.2)} #acct button[hidden]{display:none}
+  #acct-msg{font-size:12px;color:#ffd23d;min-height:15px;text-align:center}
+  #intro{position:fixed;inset:0;z-index:7;pointer-events:auto;cursor:pointer;color:#fff}
+  #intro .bar{position:absolute;left:0;right:0;height:13vh;background:#000;transition:transform 1.2s cubic-bezier(.2,.7,.2,1)}
+  #intro .bar.t{top:0;transform:translateY(-100%)} #intro .bar.b{bottom:0;transform:translateY(100%)}
+  #intro.on .bar.t,#intro.on .bar.b{transform:none}
+  #intro-title{position:absolute;left:0;right:0;bottom:19vh;text-align:center;opacity:0;transition:opacity 1.6s;text-shadow:0 4px 40px rgba(0,0,0,.8)}
+  #intro-title.on{opacity:1} #intro-title h1{font-size:clamp(34px,calc(var(--W)*.09),96px);font-weight:900;letter-spacing:-2px} #intro-title h1 span{color:var(--acc)}
+  #intro-title p{letter-spacing:6px;font-size:clamp(11px,calc(var(--W)*.014),16px);opacity:.85;margin-top:4px}
+  #intro-skip{position:absolute;right:18px;bottom:calc(13vh + 12px);border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.35);color:#fff;border-radius:999px;padding:8px 16px;font-size:13px;cursor:pointer}
+  #auth{position:fixed;inset:0;z-index:6;display:flex;align-items:center;justify-content:flex-start;padding:0 clamp(16px,6vw,90px);background:linear-gradient(90deg,rgba(3,5,9,.86),rgba(3,5,9,.55) 45%,rgba(3,5,9,0) 70%)}
+  #auth .card{width:min(400px,100%);padding:24px;border-radius:18px;background:rgba(12,16,24,.78);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(10px);display:flex;flex-direction:column;gap:12px;max-height:94vh;overflow:auto}
+  #auth h2{font-size:30px;font-weight:900;letter-spacing:-1px} #auth h2 span{color:var(--acc)} #auth .sub{font-size:13px;opacity:.7;margin-top:-6px}
+  #auth .tabs{display:flex;gap:6px} #auth .tabs button{flex:1;padding:9px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:transparent;color:#fff;font-weight:700;cursor:pointer}
+  #auth .tabs button[aria-selected="true"]{background:var(--acc);border-color:var(--acc)}
+  #auth form{display:flex;flex-direction:column;gap:10px}
+  #auth input{padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.35);color:var(--fg);font-size:16px;user-select:text;-webkit-user-select:text;touch-action:manipulation;width:100%}
+  #auth input:focus{outline:2px solid var(--acc);outline-offset:1px}
+  #auth .primary{cursor:pointer;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:800;color:#fff;background:var(--acc);box-shadow:0 6px 24px rgba(255,77,61,.4)} #auth .primary:disabled{opacity:.5;cursor:wait}
+  #auth .link{background:none;border:0;color:#9ec1ff;cursor:pointer;font-size:13px;text-align:left;padding:0}
+  #auth-msg{font-size:13px;min-height:18px;color:#ff9a4a} #auth-msg.ok{color:#3ddc84}
+  #auth .fine{font-size:11px;opacity:.5;line-height:1.4}
+  .narrow #auth,.rotated.narrow #auth{align-items:flex-end;justify-content:center;background:linear-gradient(0deg,rgba(3,5,9,.92),rgba(3,5,9,.6) 55%,rgba(3,5,9,0) 85%)}
+  .short #auth .card{padding:12px 14px;gap:7px;max-height:98vh} .short #auth h2{font-size:20px} .short #auth .sub,.short #auth .fine{display:none} .short #auth input{padding:8px 10px;font-size:14px} .short #auth .primary{padding:9px}
+  @media (max-height:520px){#auth .card{padding:12px 14px;gap:7px} #auth h2{font-size:20px} #auth .sub,#auth .fine{display:none} #auth input{padding:8px 10px;font-size:14px} #auth .primary{padding:9px} #auth form{gap:7px}}
   #credit{font-size:10.5px!important;opacity:.45!important;max-width:560px!important;line-height:1.4!important}
   #start h1{font-size:clamp(30px,calc(var(--W)*.07),72px);font-weight:900;letter-spacing:-2px;text-shadow:0 4px 30px rgba(0,0,0,.6)}
   #start h1 span{color:var(--acc)}
@@ -129,7 +158,7 @@
   #toasts div{padding:6px 14px;font-size:13px;position:static;transition:opacity .4s}
   #profile{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;width:min(520px,100%)}
   #profile #net{flex-basis:100%;justify-content:center}
-  .lobby #help,.lobby #top,.lobby #players,.lobby #mapw,.lobby #speedo,.lobby #touch,.lobby #toasts{display:none!important}
+  .lobby #help,.lobby #top,.lobby #players,.lobby #mapw,.lobby #speedo,.lobby #touch,.lobby #toasts,.lobby #placePrompt,.lobby #raceNext,.lobby #raceBanner,.lobby #raceCount,.lobby #raceHud,.lobby #raceResult{display:none!important}
   #name{flex:1 1 190px;min-width:0;padding:10px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(12,16,24,.6);color:var(--fg);font-size:16px;text-align:center;user-select:text;-webkit-user-select:text;touch-action:manipulation}
   #name:focus{outline:2px solid var(--acc);outline-offset:1px}
   #colors{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;flex:0 1 auto}
@@ -220,9 +249,48 @@
   <div><button id="tb">■</button><button id="tg">▲</button></div>
 </div>
 
-<div id="start">
+<div id="intro" class="off" aria-label="Pembuka sinematik">
+  <div class="bar t"></div><div class="bar b"></div>
+  <div id="intro-title"><h1>KOTA <span>DRIFT</span></h1><p>DRIFT · KOIN · LEGENDA</p></div>
+  <button id="intro-skip" type="button">Lewati ▸</button>
+</div>
+
+<div id="auth" class="off">
+  <div class="card">
+    <h2>KOTA <span>DRIFT</span></h2>
+    <p class="sub" id="auth-sub">Masuk untuk menyimpan koin, mobil, dan part kamu.</p>
+    <div class="tabs" id="auth-tabs" role="tablist"><button type="button" data-tab="login" aria-selected="true">Masuk</button><button type="button" data-tab="register" aria-selected="false">Daftar</button></div>
+    <form id="form-login" data-form="login" autocomplete="on">
+      <input id="li-email" type="email" placeholder="Email" autocomplete="email" required aria-label="Email">
+      <input id="li-pass" type="password" placeholder="Password" autocomplete="current-password" required minlength="8" maxlength="128" aria-label="Password">
+      <button class="primary" type="submit">MASUK</button>
+      <button class="link" type="button" data-go="forgot">Lupa password?</button>
+    </form>
+    <form id="form-register" data-form="register" autocomplete="on" class="off">
+      <input id="rg-name" type="text" placeholder="Nama di game (maks 16)" maxlength="16" autocomplete="nickname" required aria-label="Nama di game">
+      <input id="rg-email" type="email" placeholder="Email" autocomplete="email" required aria-label="Email">
+      <input id="rg-pass" type="password" placeholder="Password (min. 8 karakter)" autocomplete="new-password" required minlength="8" maxlength="128" aria-label="Password">
+      <button class="primary" type="submit">DAFTAR</button>
+      <p class="fine">Kami mengirim email verifikasi. Data kamu (koin, mobil, part) tersimpan di akun dan tidak hilang walau ganti perangkat.</p>
+    </form>
+    <form id="form-forgot" data-form="forgot" class="off">
+      <input id="fg-email" type="email" placeholder="Email akunmu" autocomplete="email" required aria-label="Email">
+      <button class="primary" type="submit">KIRIM TAUTAN RESET</button>
+      <button class="link" type="button" data-go="login">← Kembali masuk</button>
+    </form>
+    <form id="form-reset" data-form="reset" class="off">
+      <input id="rs-pass" type="password" placeholder="Password baru (min. 8 karakter)" autocomplete="new-password" required minlength="8" maxlength="128" aria-label="Password baru">
+      <button class="primary" type="submit">SIMPAN PASSWORD BARU</button>
+    </form>
+    <div id="auth-msg" role="status" aria-live="polite"></div>
+  </div>
+</div>
+
+<div id="start" class="off">
   <div class="top">
     <h1>KOTA <span>DRIFT</span></h1>
+    <div id="acct"><span>Masuk sebagai <b id="acct-name"></b> <small id="acct-mail"></small></span><button id="acct-verify" type="button" hidden>Kirim ulang verifikasi</button><button id="acct-import" type="button" hidden>Impor data lama</button><button id="acct-out" type="button">Keluar</button></div>
+    <div id="acct-msg" role="status"></div>
   </div>
   <div class="bottom">
   <div id="garage">
@@ -240,7 +308,6 @@
     <button type="button" class="nav" id="car-next" aria-label="Mobil berikutnya">▶</button>
   </div>
   <div id="profile">
-    <input id="name" maxlength="16" placeholder="Nama kamu" autocomplete="nickname" aria-label="Nama pemain">
     <div id="colors" role="group" aria-label="Warna mobil"></div>
     <div id="net" data-s="connecting"><i></i><span id="net-text">Menghubungkan ke server…</span></div>
   </div>

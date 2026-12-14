@@ -4,7 +4,7 @@ import { on, net, sendJson } from '../net/client.js';
 import { remotes } from '../net/multiplayer.js';
 import { chassis, placeCar, fwdW } from '../car/localCar.js';
 import { typing } from '../input.js';
-import { awardCoins, shop } from '../shop/shop.js';
+import { shop } from '../shop/shop.js';
 import { RACE } from '../../../shared/race.js';
 
 // Balapan berkala (server memegang jadwal, peserta, dan juara; lihat server/src/race.js):
@@ -80,7 +80,7 @@ function showResult(m) {
   const msg = mine.rank === 1 ? '🏆 JUARA 1!' : mine.rank ? `Posisi ${mine.rank}` : 'Tidak finish';
   el.result.innerHTML = `<h3>${msg}</h3><ol>${rows}</ol><p>${mine.reward ? `Kamu dapat <b>+${mine.reward} koin</b>` : 'Selesaikan lintasan untuk mendapat koin.'} · kembali ke posisi semula sebentar lagi</p>`;
   el.result.hidden = false;
-  if (!S.awarded) { S.awarded = true; if (mine.reward > 0) awardCoins(mine.reward); }
+  // hadiah dikredit SERVER ke akun; saldo baru datang lewat pesan 'coins' (shop.js)
   S.phase = 'result';
 }
 function backHome() {

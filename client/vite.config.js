@@ -9,7 +9,7 @@ export default defineConfig({
     port: 5180,
     host: true,
     // game server (npm run dev menjalankan keduanya)
-    proxy: { '/ws': { target: 'ws://localhost:3001', ws: true } },
+    proxy: { '/ws': { target: 'ws://localhost:3001', ws: true }, '/api': { target: 'http://localhost:3001' } },
   },
   build: {
     target: 'es2020',

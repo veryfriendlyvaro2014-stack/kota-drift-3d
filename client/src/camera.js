@@ -6,6 +6,7 @@ import { clamp, lerp, damp, rr } from './core/util.js';
 import { game } from './core/game.js';
 import { keys } from './input.js';
 import { chassis, fwdW, state, car } from './car/localCar.js';
+import { updateIntro, cine } from './cine.js';
 
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
 let orbit = 0, menuOrbit = 0, wasMenu = false, offsetOn = false;
@@ -25,7 +26,14 @@ function menuCamera(dt, cp) {
   camera.fov = damp(camera.fov, 44, 6, dt);
 }
 function applyShift(dt) {
-  const wide = view.w >= 700, on = !!game.menu, lobby = !game.started;   // panel toko di kanan: HP mendatar (panel 48% lebar) menggeser mobil lebih jauh
+  const wide = view.w >= 700, on = !!game.menu, lobby = !game.started;
+  if (game.cine) {   // intro: tanpa pergeseran; layar login: mobil di sisi kanan (lebar) atau di atas panel (sempit)
+    const ax = game.cine === 'auth' && wide ? -view.w * 0.2 : 0, ay = game.cine === 'auth' && !wide ? view.h * 0.2 : 0;
+    shift.x = damp(shift.x, ax, 6, dt); shift.y = damp(shift.y, ay, 6, dt);
+    if (Math.abs(shift.x) > 0.5 || shift.y > 0.5) { camera.setViewOffset(view.w, view.h, shift.x, shift.y, view.w, view.h); offsetOn = true; }
+    else if (offsetOn) { camera.clearViewOffset(); offsetOn = false; }
+    return;
+  }   // panel toko di kanan: HP mendatar (panel 48% lebar) menggeser mobil lebih jauh
   shift.x = damp(shift.x, on && wide ? view.w * (view.short ? 0.22 : 0.15) : 0, 6, dt); shift.y = damp(shift.y, lobby ? view.h * 0.23 : on && !wide ? view.h * 0.2 : 0, 6, dt);   // lobi: mobil naik ke ruang kosong di atas panel garasi
   if (shift.x > 0.5 || shift.y > 0.5) { camera.setViewOffset(view.w, view.h, shift.x, shift.y, view.w, view.h); offsetOn = true; }
   else if (offsetOn) { camera.clearViewOffset(); offsetOn = false; }
@@ -34,6 +42,11 @@ function applyShift(dt) {
 export function updateCamera(dt) {
   const cp = chassis.position;
   applyShift(dt);
+  if (game.cine === 'intro') { updateIntro(dt, camera, cp, Math.atan2(fwdW.z, fwdW.x)); return; }
+  if (game.cine === 'auth') {   // mobil berputar pelan di sebelah panel login
+    orbit += dt * 0.28; camera.position.set(cp.x + Math.cos(orbit) * 9.2, cp.y + 2.0, cp.z + Math.sin(orbit) * 9.2);
+    camera.lookAt(cp.x, cp.y + 0.55, cp.z); camera.fov = 40; camera.updateProjectionMatrix(); return;
+  }
   if (game.menu) { menuCamera(dt, cp); camera.updateProjectionMatrix(); return; }
   wasMenu = false;
   if (!game.started) { // orbit menu

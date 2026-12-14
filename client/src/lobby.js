@@ -4,32 +4,50 @@ import { net, on } from './net/client.js';
 import { roster, onRoster, onToast } from './net/multiplayer.js';
 import { colorHex } from './car/remoteCar.js';
 import { car } from './car/localCar.js';
-import { CAR_COLORS, NAME_MAX } from '../../shared/constants.js';
+import { CAR_COLORS } from '../../shared/constants.js';
+import { account, onAccount, setColor, logout, resendVerification, hasLegacy, importLegacy } from './auth/account.js';
 import { garage } from './shop/shop.js';
 import { CARS } from '../../shared/cars.js';
 import { computeStats, estimateTopKmh } from '../../shared/shop.js';
 
-/* ---------- profil (nama & warna) di layar mulai ---------- */
-const KEY = 'kota-drift-profile';
-const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
-const nameEl = $('name'), colorsEl = $('colors');
-nameEl.maxLength = NAME_MAX;
-nameEl.value = typeof saved.name === 'string' ? saved.name : '';
-let color = Number.isInteger(saved.color) && saved.color < CAR_COLORS.length ? saved.color : Math.floor(Math.random() * CAR_COLORS.length);
-
+/* ---------- warna mobil (disimpan di akun) ---------- */
+const colorsEl = $('colors');
+let color = 0;
 const swatches = CAR_COLORS.map((_, i) => {
   const b = document.createElement('button');
   b.type = 'button'; b.style.background = colorHex(i); b.setAttribute('aria-label', `Warna ${i + 1}`);
-  b.addEventListener('click', () => pickColor(i));
+  b.addEventListener('click', () => { pickColor(i); setColor(i); });
   colorsEl.appendChild(b);
   return b;
 });
-function pickColor(i) {
+export function pickColor(i) {
   color = i;
   swatches.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
   car.paint.color.setHex(CAR_COLORS[i]);
 }
-pickColor(color);
+pickColor(0);
+onAccount((a) => { if (a.user && a.color !== color) pickColor(a.color); renderAcct(); renderCar(); });   // data akun masuk/berubah -> lobi ikut
+
+/* ---------- akun (bar di atas lobi) ---------- */
+const acctMsg = $('acct-msg');
+function renderAcct() {
+  const u = account.user; if (!u) return;
+  $('acct-name').textContent = u.name;
+  $('acct-mail').textContent = u.verified ? `✓ ${u.email}` : `${u.email} (belum diverifikasi)`;
+  $('acct-verify').hidden = u.verified;
+  $('acct-import').hidden = !hasLegacy();
+}
+$('acct-verify').addEventListener('click', async () => {
+  const r = await resendVerification();
+  acctMsg.textContent = r.ok ? 'Email verifikasi dikirim. Cek kotak masuk (dan folder spam).' : r.error;
+});
+$('acct-import').addEventListener('click', async () => {
+  if (!confirm('Impor koin, mobil, dan part dari browser ini ke akunmu? Hanya bisa sekali. Kode akses (mis. Knalpot Tank) tidak ikut diimpor dan harus dimasukkan lagi; harga part itu dikembalikan sebagai koin.')) return;
+  const r = await importLegacy();
+  acctMsg.textContent = r.ok ? `Data lama diimpor${r.refund ? ` (+${r.refund.toLocaleString('id-ID')} koin dari part kode akses)` : ''}.` : r.error;
+  renderAcct(); renderCar();
+});
+$('acct-out').addEventListener('click', async () => { await logout(); acctMsg.textContent = ''; document.dispatchEvent(new CustomEvent('kd:loggedout')); });
 
 /* ---------- garasi: pilih / beli mobil (display 3D berputar di belakang panel) ---------- */
 const fmt = (n) => n.toLocaleString('id-ID');
@@ -57,17 +75,23 @@ function renderCar() {
 function go(step) { idx = (idx + step + CARS.length) % CARS.length; msgEl.textContent = ''; garage.show(CARS[idx].id); renderCar(); }
 $('car-prev').addEventListener('click', () => go(-1));
 $('car-next').addEventListener('click', () => go(1));
-btn.addEventListener('click', () => {
+let carBusy = false;
+btn.addEventListener('click', async () => {
+  if (carBusy) return;
+  carBusy = true; btn.disabled = true;
   const c = CARS[idx];
   if (!garage.owns(c.id)) {
-    const r = garage.buy(c.id);
-    if (!r.ok) { msgEl.textContent = r.reason === 'poor' ? `Koin kurang ${fmt(r.need)}. Ngebut di atas 100 km/jam untuk dapat koin!` : 'Tidak bisa dibeli.'; renderCar(); return; }
+    const r = await garage.buy(c.id);
+    if (!r.ok) { carBusy = false; msgEl.textContent = r.reason === 'poor' ? `Koin kurang ${fmt(r.need || 0)}. Ngebut di atas 100 km/jam untuk dapat koin!` : r.text; renderCar(); return; }
     msgEl.textContent = `${c.name} terbeli!`;
   } else msgEl.textContent = '';
-  garage.select(c.id); renderCar();
+  const s = await garage.select(c.id);
+  carBusy = false;
+  if (!s.ok) msgEl.textContent = s.text;
+  renderCar();
 });
 addEventListener('keydown', (e) => {   // panah kiri/kanan ganti mobil di lobi (kecuali sedang mengetik nama)
-  if (document.getElementById('start').style.display === 'none' || document.activeElement === nameEl) return;
+  if (document.getElementById('start').classList.contains('off') || /INPUT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
   if (e.code === 'ArrowLeft') go(-1); else if (e.code === 'ArrowRight') go(1);
 });
 renderCar();
@@ -79,19 +103,22 @@ export function leaveLobby() { html.classList.remove('lobby'); car.mesh.remove(s
 // dipanggil main.js setelah dunia selesai dimuat
 export function lobbyReady() { ready = true; updateGo(); }
 
-export function getProfile() {
-  if (garage.owns(CARS[idx].id)) garage.select(CARS[idx].id);   // mobil yang sedang ditampilkan = yang dipakai
-  const p = { name: nameEl.value.trim().slice(0, NAME_MAX), color, car: garage.carId };
-  try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* storage diblokir: tidak apa-apa */ }
-  nameEl.blur();
-  return p;
+// Mobil yang tampil = yang dipakai (tombol MULAI hanya aktif untuk mobil yang dimiliki; GO memanggil ini sebelum join).
+// Nama/warna/mobil sebenarnya diambil SERVER dari akun saat hello; nilai di sini hanya untuk cadangan dev tanpa database.
+export async function getProfile() {
+  const c = CARS[idx];
+  if (garage.owns(c.id) && garage.carId !== c.id) await garage.select(c.id);
+  return { name: account.user ? account.user.name : '', color, car: garage.carId };
 }
+// layar lobi tampil/sembunyi (dipakai alur login)
+export function showLobby(on) { $('start').classList.toggle('off', !on); if (on) { idx = Math.max(0, CARS.findIndex((c) => c.id === garage.carId)); garage.show(garage.carId); renderAcct(); renderCar(); } }
 
 /* ---------- status server ---------- */
 const netEl = $('net'), netText = $('net-text'), pingEl = $('ping');
 function statusText() {
   if (net.reject === 'version') return ['offline', 'Versi game beda dengan server. Muat ulang halaman.'];
-  if (net.reject === 'kicked') return ['offline', 'Kamu dikeluarkan dari server. Main solo.'];
+  if (net.reject === 'kicked') return ['offline', 'Kamu dikeluarkan dari server (atau akun dipakai dari tempat lain). Muat ulang halaman.'];
+  if (net.reject === 'auth') return ['offline', 'Sesi tidak valid. Muat ulang halaman dan masuk lagi.'];
   if (net.status === 'offline') return ['offline', 'Server tidak terjangkau. Main solo.'];
   if (net.status === 'connecting') return ['connecting', 'Menghubungkan ke server…'];
   if (net.joined) return ['online', `Online · ${net.online}/${net.max} pemain`];
