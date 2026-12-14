@@ -3,3 +3,6 @@ Model 3D mobil di folder ini (gratis, dari poly.pizza):
 - muscle.glb : "2015 Dodge Challenger" oleh Grzybek - CC BY 3.0   https://poly.pizza/m/1jB8I4t5w4   https://creativecommons.org/licenses/by/3.0/
 - gtr.glb    : "Nissan GTR" oleh David Sirera - CC BY 3.0        https://poly.pizza/m/a_HKCtYAv2W   https://creativecommons.org/licenses/by/3.0/
 Model diubah ukuran/orientasinya dan rodanya dipisah saat dimuat di game.
+- police.glb : "Police Car" oleh Quaternius - CC0 (domain publik)  https://poly.pizza/m/BwwnUrWGmV
+- bridge.glb : "Elevated Road" oleh Jarlan Perez - CC BY 3.0      https://poly.pizza/m/6x1uuAavZA7   https://creativecommons.org/licenses/by/3.0/
+Model jembatan diulang (modular) dan diskalakan; mobil polisi diskalakan dan rodanya dipisah saat dimuat.

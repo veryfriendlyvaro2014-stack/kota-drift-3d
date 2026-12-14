@@ -136,6 +136,7 @@ export function drive(dt) {
 
 const wheelO = new THREE.Vector3();
 export function syncLocalCar() {
+  if (game.scripted) return;   // sinematik penangkapan menggerakkan mobil lewat skrip
   car.mesh.position.copy(chassis.position); car.mesh.quaternion.copy(chassis.quaternion);
   for (let i = 0; i < 4; i++) {
     vehicle.updateWheelTransform(i); const t = vehicle.wheelInfos[i].worldTransform, w = car.wheels[i];

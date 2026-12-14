@@ -6,6 +6,8 @@ import { RACE } from '../../shared/race.js';
 import { chassis, fwdW, state } from './car/localCar.js';
 import { remotes } from './net/multiplayer.js';
 import { colorHex } from './car/remoteCar.js';
+import { BRIDGE, ISLAND, STATION } from '../../shared/bridge.js';
+import { police, policeCars } from './police/police.js';
 
 const mini = $('mini'), mctx = mini.getContext('2d'), elSpeed = $('speed'), elGear = $('gear'), elBar = $('barfill'), elFps = $('fps');
 export function drawMini() {
@@ -26,12 +28,21 @@ export function drawMini() {
   c.fillStyle = '#3ddc84'; c.beginPath(); c.arc(RACE.START_X, RACE.TRACK_Z, 6 / sc, 0, 7); c.fill();
   c.fillStyle = '#ff4d3d'; c.beginPath(); c.arc(RACE.FINISH_X, RACE.TRACK_Z, 6 / sc, 0, 7); c.fill();
   c.lineWidth = 2 / sc; c.strokeStyle = '#8791a0';
+  // jembatan & Pulau Polisi
+  c.fillStyle = '#3a4656'; c.fillRect(BRIDGE.X0, BRIDGE.Z - 9, BRIDGE.X1 - BRIDGE.X0, 18);
+  c.fillStyle = '#2f5a6e'; c.fillRect(ISLAND.X0, ISLAND.Z0, ISLAND.X1 - ISLAND.X0, ISLAND.Z1 - ISLAND.Z0);
+  c.fillStyle = '#3b82f6'; c.fillRect(STATION.X - STATION.W / 2, STATION.Z - STATION.D / 2, STATION.W, STATION.D);
   // pemain lain
   c.lineWidth = 1.5 / sc; c.strokeStyle = '#05070b';
   for (const r of remotes.values()) {
     if (!r.car.mesh.visible) continue;
     const p = r.position;
     c.fillStyle = colorHex(r.color); c.beginPath(); c.arc(p.x, p.z, 5 / sc, 0, 7); c.fill(); c.stroke();
+    if (police.chasedIds.has(r.id)) { c.strokeStyle = '#ff2a2a'; c.lineWidth = 3 / sc; c.beginPath(); c.arc(p.x, p.z, 9 / sc, 0, 7); c.stroke(); c.lineWidth = 1.5 / sc; c.strokeStyle = '#05070b'; }
+  }
+  for (const pc of policeCars()) {   // mobil polisi: titik biru-merah berkedip
+    const blink = Math.floor(performance.now() / 250) % 2;
+    c.fillStyle = blink ? '#ff3030' : '#3a6bff'; c.beginPath(); c.arc(pc.x, pc.z, 6 / sc, 0, 7); c.fill(); c.stroke();
   }
   c.restore();
   c.save(); c.translate(S / 2, S / 2 + 18); c.fillStyle = '#ff4d3d'; c.beginPath(); c.moveTo(0, -9); c.lineTo(6, 7); c.lineTo(0, 3); c.lineTo(-6, 7); c.closePath(); c.fill(); c.restore();

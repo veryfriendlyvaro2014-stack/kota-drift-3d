@@ -10,11 +10,13 @@ import './world/textures.js';
 import { world, streamStatics, staticStats } from './world/physics.js';
 import './world/city.js';
 import './world/arena.js';   // setelah city.js: arena tidak memakai rnd(), tata kota tidak bergeser
+import { updateHarbor } from './world/harbor.js';   // laut, jembatan, Pulau Polisi (tanpa rnd())
 import { props, syncProps } from './world/props.js';
 import { chassis, vehicle, state, drive, resetCar, syncLocalCar } from './car/localCar.js';
 import { updateShop, shop } from './shop/shop.js';
 import { updateRace, race, raceMessage } from './race/race.js';
 import { updateParticles } from './fx/particles.js';
+import { updatePolice } from './police/police.js';
 import { updateFlames } from './fx/flames.js';
 import { initAudio, resumeAudio } from './audio.js';
 import { keys, typing } from './input.js';
@@ -40,7 +42,7 @@ function frame(now) {
   fpsNow = Math.round(fpsNow * 0.9 + (1 / Math.max(dt, 0.001)) * 0.1);
   updateTimeOfDay();
   drive(dt);
-  updateNet(dt);
+  updateNet(dt); updatePolice(dt); updateHarbor(dt, now / 1000);
   // Kecepatan tinggi (Knalpot Tank ~278 m/s = 4,6 m per langkah 1/60 dtk) bisa menembus dinding setebal 2 m:
   // makin cepat, langkah fisika makin kecil (CPU hanya naik saat benar-benar ngebut)
   streamStatics(chassis.position.x, chassis.position.z);   // hanya benda statis di sekitar mobil yang aktif di fisika
@@ -68,4 +70,4 @@ go.addEventListener('click', async () => {
 runFlow();   // sinematik -> login -> lobi
 on('auth-lost', () => { alert('Sesi login berakhir. Halaman akan dimuat ulang.'); location.reload(); });
 addEventListener('keydown', (e) => { if (!game.started && !game.cine && !$('start').classList.contains('off') && e.code === 'Enter' && !typing(e)) go.click(); });
-window.__g = { staticStats, streamStatics, race, raceMessage, shop, chassis, vehicle, keys, camera, state, scene, renderer, world, drive, resetCar, props, net, remotes, get pr() { return quality.pr; }, get started() { return game.started; }, go: () => go.click() };
+window.__g = { frame, staticStats, streamStatics, race, raceMessage, shop, chassis, vehicle, keys, camera, state, scene, renderer, world, drive, resetCar, props, net, remotes, get pr() { return quality.pr; }, get started() { return game.started; }, go: () => go.click() };

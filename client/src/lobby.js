@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { $ } from './core/util.js';
 import { net, on } from './net/client.js';
 import { roster, onRoster, onToast } from './net/multiplayer.js';
+import { police } from './police/police.js';
 import { colorHex } from './car/remoteCar.js';
 import { car } from './car/localCar.js';
 import { CAR_COLORS } from '../../shared/constants.js';
@@ -143,7 +144,7 @@ function renderRoster() {
     const li = document.createElement('li'), dot = document.createElement('i'), name = document.createElement('span'), ping = document.createElement('small');
     if (r.me) li.className = 'me';
     dot.style.background = colorHex(r.color);
-    name.textContent = r.me ? `${r.name} (kamu)` : r.name;
+    name.textContent = (police.chasedIds.has(r.id) ? '🚨 ' : '') + (r.me ? `${r.name} (kamu)` : r.name);
     ping.textContent = r.ping ? `${r.ping} ms` : '';
     li.append(dot, name, ping);
     return li;

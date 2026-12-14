@@ -2,7 +2,7 @@
 // format pesan, layout kota, atau urutan props berubah supaya client lama ditolak.
 import { WALL } from './map.js';
 
-export const PROTOCOL_VERSION = 3;   // 3: login akun (hello membawa tiket), koin dikredit server. 2: peta 11x11 blok
+export const PROTOCOL_VERSION = 4;   // 4: laut + jembatan + Pulau Polisi, polisi (id 250-253), tembok timur bercelah. 3: login akun (tiket). 2: peta 11x11 blok
 
 export const MAX_PLAYERS = 10;
 export const TICK_HZ = 20;            // broadcast snapshot server

@@ -109,6 +109,16 @@
   #car-btn.use{background:#3ddc84}
   #car-msg{font-size:11.5px;color:#ff9a4a;min-height:14px}
   .off{display:none!important}
+  #policeBanner{position:fixed;left:50%;top:104px;white-space:nowrap;transform:translateX(-50%);z-index:3;padding:8px 16px;font-size:14px;text-align:center;background:linear-gradient(90deg,rgba(150,10,20,.85),rgba(20,50,170,.85));border:1px solid rgba(255,255,255,.3);border-radius:12px;pointer-events:none;max-width:90vw}
+  #chaseHud{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:4;padding:10px 22px;text-align:center;border-radius:14px;pointer-events:none;animation:chaseflash .7s steps(2) infinite;border:2px solid #fff}
+  #chaseHud b{display:block;font-size:22px;font-weight:900;letter-spacing:1px} #chaseHud small{font-size:12px;opacity:.9}
+  @keyframes chaseflash{0%{background:rgba(190,10,20,.9);box-shadow:0 0 30px rgba(255,40,40,.7)}100%{background:rgba(20,60,200,.9);box-shadow:0 0 30px rgba(60,110,255,.7)}}
+  #fade{position:fixed;inset:0;z-index:8;background:#000;opacity:0;pointer-events:none;transition:opacity .6s}
+  #fade.on{opacity:1}
+  #bustedText{position:fixed;left:0;right:0;top:30vh;z-index:9;text-align:center;pointer-events:none;opacity:0;transition:opacity .5s;text-shadow:0 4px 40px #000}
+  #bustedText.on{opacity:1} #bustedText h1{font-size:clamp(34px,calc(var(--W)*.09),90px);font-weight:900;color:#ff4d3d;letter-spacing:-1px} #bustedText p{font-size:clamp(13px,calc(var(--W)*.018),20px);opacity:.9}
+  .lobby #policeBanner,.lobby #chaseHud{display:none!important}
+  .cinematic #help,.cinematic #top,.cinematic #players,.cinematic #mapw,.cinematic #speedo,.cinematic #touch,.cinematic #toasts,.cinematic #policeBanner,.cinematic #chaseHud,.cinematic #placePrompt,.cinematic #raceNext,.cinematic #raceBanner,.cinematic #raceCount,.cinematic #raceHud,.cinematic #raceResult{display:none!important}
   #acct{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px;font-size:13px;opacity:.95}
   #acct b{font-weight:800} #acct small{opacity:.6}
   #acct button{cursor:pointer;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;border-radius:8px;padding:5px 10px;font-size:12px}
@@ -228,6 +238,10 @@
   <span id="gear">N</span>
   <div id="bar"><i id="barfill"></i></div>
 </div>
+<div id="policeBanner" hidden></div>
+<div id="chaseHud" hidden><b>🚨 DIKEJAR POLISI!</b><small id="chaseSub"></small></div>
+<div id="fade"></div>
+<div id="bustedText"><h1>DITANGKAP!</h1><p>Mobilmu dibawa ke Pos Polisi…</p></div>
 <div id="placePrompt" class="panel" hidden></div>
 <div id="raceNext" class="panel" hidden></div>
 <div id="raceBanner" class="panel" hidden></div>
@@ -313,7 +327,7 @@
   </div>
   <button id="go" disabled>Memuat dunia...</button>
   <p style="font-size:13px;opacity:.55">Pakai keyboard. Di HP muncul tombol layar.</p>
-  <p id="credit">Model mobil dari poly.pizza: Sports Car oleh Quaternius (CC0) · 2015 Dodge Challenger oleh Grzybek (CC BY 3.0) · Nissan GTR oleh David Sirera (CC BY 3.0)</p>
+  <p id="credit">Model dari poly.pizza: Sports Car &amp; Police Car oleh Quaternius (CC0) · 2015 Dodge Challenger oleh Grzybek (CC BY 3.0) · Nissan GTR oleh David Sirera (CC BY 3.0) · Elevated Road (jembatan) oleh Jarlan Perez (CC BY 3.0)</p>
   </div>
 </div>
 <script type="module" src="/src/main.js"></script>

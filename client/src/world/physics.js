@@ -35,4 +35,4 @@ export function staticBox(x, y, z, hx, hy, hz, quat, always = false) {
 export function streamStatics(x, z) { return streamer.update(x, z); }
 export const staticStats = () => ({ terdaftar: streamer.count, aktif: streamer.activeCount, diDunia: world.bodies.length });
 
-staticBox(0, -5, 0, Math.max(1500, WALL * 4), 5, Math.max(1500, WALL * 4), undefined, true); // tanah (box, bukan Plane: raycast roda mengabaikan Plane)
+staticBox(0, -5, 0, WALL + 8, 5, WALL + 8, undefined, true); // tanah kota (box, bukan Plane: raycast roda mengabaikan Plane). Di luarnya laut: jembatan & pulau punya tanah sendiri (harbor.js)
