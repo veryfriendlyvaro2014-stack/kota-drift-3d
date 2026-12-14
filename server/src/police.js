@@ -1,10 +1,11 @@
 // Polisi: maksimal POLICE.MAX mobil di seluruh dunia, dijalankan di SERVER (semua pemain melihat polisi & siapa yang dikejar).
 // Murni: waktu lewat argumen `dt`, acak lewat `rng`; tidak ada socket/timer. Room memanggil update() tiap tick dan mengirim event + snapshot.
 //
-// Alur satu pemain: ngebut > CHASE_KMH selama TRIGGER_S -> dikejar (polisi muncul 200-300 m, mengejar lewat jalan)
+// Polisi HANYA di jembatan & Pulau Polisi (Room hanya menandai pemain di zona itu sebagai boleh dikejar); kota aman.
+// Alur satu pemain: ngebut > CHASE_KMH selama TRIGGER_S -> dikejar (polisi muncul 150-280 m di jembatan/pulau, mengejar lewat jalan)
 //   -> ditangkap bila polisi <= ARREST_DIST dan pelan <= ARREST_KMH selama ARREST_S
 //   -> atau lolos bila jauh (> ESCAPE_DIST selama ESCAPE_S) / sudah tenang (< CHASE_KMH selama CALM_S dan polisi jauh).
-import { POLICE, NODES, nearestNode, route, onRoad, onIsland, BRIDGE } from '../../shared/bridge.js';
+import { POLICE, NODES, nearestNode, route, onRoad, onIsland, BRIDGE, ROAD_END_X } from '../../shared/bridge.js';
 import { E } from '../../shared/map.js';
 
 const TAU = Math.PI * 2;
@@ -95,13 +96,11 @@ export class PoliceDirector {
     if (!silent && ev) ev.push({ e: 'end', id });
   }
 
-  // simpul jalan 200-300 m dari target, tidak sejajar dengan jalan target (terhalang gedung), tersebar ke berbagai arah
+  // simpul jalan jembatan/pulau SPAWN_MIN..SPAWN_MAX dari target, tersebar (depan & belakang)
   spawnSpots(p, n) {
-    const cands = NODES.filter((nd) => {
-      const d = Math.hypot(nd.x - p.x, nd.z - p.z);
-      return d >= POLICE.SPAWN_MIN && d <= POLICE.SPAWN_MAX && nd.i >= 0 && Math.abs(nd.x - p.x) > 70 && Math.abs(nd.z - p.z) > 70;
-    });
-    const pool = cands.length ? cands : NODES.filter((nd) => nd.i >= 0 && Math.hypot(nd.x - p.x, nd.z - p.z) >= 140);
+    const zone = NODES.filter((nd) => nd.i < 0);
+    const cands = zone.filter((nd) => { const d = Math.hypot(nd.x - p.x, nd.z - p.z); return d >= POLICE.SPAWN_MIN && d <= POLICE.SPAWN_MAX; });
+    const pool = cands.length ? cands : zone.filter((nd) => Math.hypot(nd.x - p.x, nd.z - p.z) >= 60).length ? zone.filter((nd) => Math.hypot(nd.x - p.x, nd.z - p.z) >= 60) : zone;
     const out = [];
     for (let k = 0; k < n && pool.length; k++) {
       // pilih yang paling jauh arahnya dari yang sudah dipilih (tersebar), dengan sedikit acak
@@ -113,7 +112,7 @@ export class PoliceDirector {
       }
       out.push(best);
     }
-    while (out.length < n) out.push(nearestNode(p.x + 200, p.z));
+    while (out.length < n) out.push(nearestNode(Math.min(p.x + 200, ROAD_END_X), p.z));
     return out;
   }
 
@@ -131,7 +130,7 @@ export class PoliceDirector {
     const d = dist(c, t);
     // Rute dipakai simpul demi simpul: mobil selalu menuju SIMPUL BERIKUTNYA (bertetangga = lurus di sepanjang satu jalan),
     // dan hanya memilih simpul baru saat tiba. Jadi tidak pernah memotong blok gedung.
-    const goal = nearestNode(Math.min(t.x, BRIDGE.X1 - 6), t.z);
+    const goal = nearestNode(Math.min(t.x, ROAD_END_X), t.z);
     if (!c.wp) { c.wp = nearestNode(c.x, c.z); c.path = null; }
     if (Math.hypot(c.wp.x - c.x, c.wp.z - c.z) < 7) {
       const r = route(c.wp, goal);
@@ -164,7 +163,8 @@ export class PoliceDirector {
     c.yaw = wrap(c.yaw + turn); c.steer = Math.max(-0.5, Math.min(0.5, diff * 0.8));
     c.x += -Math.cos(c.yaw) * c.speed * dt; c.z += Math.sin(c.yaw) * c.speed * dt;
     // tetap di dalam area jalan (kota + jembatan): koreksi lembut bila meleset karena memotong tikungan
-    const lim = E + 14; c.x = Math.max(-lim, Math.min(BRIDGE.X1 - 4, c.x)); c.z = Math.max(-lim, Math.min(lim, c.z));
+    const lim = E + 14; c.x = Math.max(-lim, Math.min(ROAD_END_X, c.x)); c.z = Math.max(-lim, Math.min(lim, c.z));
+    if (c.x > E + 20) c.z = Math.max(BRIDGE.Z - 8, Math.min(BRIDGE.Z + 8, c.z));   // jembatan/pulau: tetap di badan jalan (putar balik tidak menabrak pagar)
   }
 
   // simpul di depan mobil (searah hadapan) sebagai awal rute

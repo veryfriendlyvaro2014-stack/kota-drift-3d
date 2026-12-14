@@ -8,7 +8,7 @@ import {
 import { CAR_BY_ID, DEFAULT_CAR } from '../../shared/cars.js';
 import { createEarner, earn } from '../../shared/shop.js';
 import { PoliceDirector } from './police.js';
-import { POLICE, STATION, BRIDGE, inBounds, onIsland } from '../../shared/bridge.js';
+import { POLICE, STATION, inBounds, inChaseZone } from '../../shared/bridge.js';
 
 const MAX_CONNECTIONS = 40;          // termasuk yang masih di menu (belum hello)
 const MSG_PER_SEC = 120;             // di atas ini pesan dibuang
@@ -343,8 +343,8 @@ export class Room {
     const view = new Map();
     for (const p of this.players.values()) {
       if (!p.last) continue;
-      // boleh dikejar: di kota atau jembatan (pulau polisi = wilayah aman), tidak balapan, tidak sedang ditahan
-      const ok = !p.arrest && !this.racing(p) && !onIsland(p.last.x, p.last.z) && p.last.x < BRIDGE.X1 - 10 && p.last.y > -5;
+      // boleh dikejar HANYA di jembatan atau Pulau Polisi (kota aman); tidak sedang balapan atau ditahan
+      const ok = !p.arrest && !this.racing(p) && inChaseZone(p.last.x, p.last.z) && p.last.y > -5;
       view.set(p.id, { id: p.id, name: p.name, x: p.last.x, z: p.last.z, kmh: p.kmh, vx: p.vx, vz: p.vz, ok });
     }
     for (const ev of this.police.update(dt, view)) {

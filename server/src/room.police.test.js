@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { Room } from './room.js';
 import { encodeCarMsg, decodeSnapshot } from '../../shared/protocol.js';
 import { PROTOCOL_VERSION } from '../../shared/constants.js';
-import { POLICE, STATION, BRIDGE, ISLAND } from '../../shared/bridge.js';
+import { POLICE, STATION, BRIDGE, ISLAND, ROAD_END_X } from '../../shared/bridge.js';
 
 class FakeWs extends EventEmitter {
   readyState = 1; bufferedAmount = 0; sent = [];
@@ -25,13 +25,13 @@ function setup(n = 2) {
   for (let i = 0; i < n; i++) { const ws = new FakeWs(); room.connect(ws, `ip${i}`); ws.msg({ t: 'hello', v: PROTOCOL_VERSION, name: `P${i}`, color: i }); wss.push(ws); }
   return { room, wss, adv: (ms) => { mono += ms; }, id: (ws) => ws.json('welcome')[0].id, now: () => mono };
 }
-// pemain 0 melaju lurus di jalan lingkar utara (z=-330) ke barat selama `sec` detik pada `kmh`; pemain lain diam. tiap 50 ms: update + tick
-function run(S, sec, kmh, { x0 = 300, z = -330, stopAt = null, only = null } = {}) {
+// pemain 0 melaju ke TIMUR di jalan jembatan (z=30) selama `sec` detik pada `kmh`; pemain lain diam. tiap 50 ms: update + tick
+function run(S, sec, kmh, { x0 = 400, z = BRIDGE.Z, stopAt = null } = {}) {
   const v = kmh / 3.6; let x = S.x ?? x0, zz = S.z ?? z;   // lanjut dari posisi terakhir (lompatan = ditolak server)
   for (let t = 0; t < sec; t += 0.05) {
     S.adv(50);
-    if (stopAt === null || x > stopAt) x -= v * 0.05;
-    S.wss[0].bin(encodeCarMsg(car(x, zz, { vx: -v })));
+    if (stopAt === null || x < stopAt) x = Math.min(ROAD_END_X, x + v * 0.05);
+    S.wss[0].bin(encodeCarMsg(car(x, zz, { vx: v })));
     for (let i = 1; i < S.wss.length; i++) S.wss[i].bin(encodeCarMsg(car(0, 0)));
     S.room.tick();
   }
@@ -39,10 +39,10 @@ function run(S, sec, kmh, { x0 = 300, z = -330, stopAt = null, only = null } = {
   return x;
 }
 
-test('ngebut > 110 km/j: semua pemain menerima pesan chase + state (siapa yang dikejar) dan snapshot memuat mobil polisi 250-253', () => {
+test('ngebut > 100 km/j di jembatan: semua pemain menerima pesan chase + state (siapa yang dikejar) dan snapshot memuat mobil polisi 250-253', () => {
   const S = setup(3);
-  run(S, 1.0, 100);
-  assert.equal(S.wss[1].json('police').filter((m) => m.e === 'chase').length, 0);
+  run(S, 3.0, 95);
+  assert.equal(S.wss[1].json('police').filter((m) => m.e === 'chase').length, 0, '95 km/j aman');
   run(S, 5, 160);
   for (const ws of S.wss) {
     const chase = ws.json('police').find((m) => m.e === 'chase');
@@ -59,7 +59,7 @@ test('ngebut > 110 km/j: semua pemain menerima pesan chase + state (siapa yang d
 
 test('pemain baru yang masuk saat pengejaran langsung melihat keadaan polisi (welcome.police)', () => {
   const S = setup(2);
-  run(S, 6, 160, { x0: 250 });
+  run(S, 6, 160);
   const ws = new FakeWs(); S.room.connect(ws, 'ipX'); ws.msg({ t: 'hello', v: PROTOCOL_VERSION, name: 'Baru' });
   const w = ws.json('welcome')[0];
   assert.deepEqual(w.police.chases.map((c) => c.name), ['P0']); assert.equal(w.police.cars.length, 4);
@@ -67,12 +67,12 @@ test('pemain baru yang masuk saat pengejaran langsung melihat keadaan polisi (we
 
 test('ditangkap: berhenti -> hanya target menerima busted, lainnya arrest; setelah ARREST_MS dilepas di depan Pos Polisi dan teleport diterima', () => {
   const S = setup(2);
-  const x = run(S, 5, 160, { x0: 250 });
+  const x = run(S, 5, 160);
   assert.ok(S.wss[0].json('police').some((m) => m.e === 'chase'));
   // berhenti total di jalan
   let arrested = null;
   for (let t = 0; t < 90 && !arrested; t += 0.05) {
-    S.adv(50); S.wss[0].bin(encodeCarMsg(car(x, -330))); S.wss[1].bin(encodeCarMsg(car(0, 0))); S.room.tick();
+    S.adv(50); S.wss[0].bin(encodeCarMsg(car(x, BRIDGE.Z))); S.wss[1].bin(encodeCarMsg(car(0, 0))); S.room.tick();
     arrested = S.wss[0].json('police').find((m) => m.e === 'busted');
   }
   assert.ok(arrested, 'target menerima busted'); assert.equal(arrested.ms, POLICE.ARREST_MS);
@@ -91,7 +91,7 @@ test('ditangkap: berhenti -> hanya target menerima busted, lainnya arrest; setel
   S.wss[0].bin(encodeCarMsg(car(rel.x, rel.z, { reset: true })));
   assert.equal(p0.last.x, rel.x, 'teleport diterima'); assert.equal(p0.bad, 0);
   // kebal sementara: ngebut lagi tidak langsung dikejar
-  S.x = rel.x; S.z = rel.z; run(S, 5, 170);
+  S.x = rel.x; S.z = rel.z; run(S, 3, 170);   // di pulau, tepat setelah dilepas
   assert.equal(S.room.police.chases.size, 0);
 });
 
@@ -122,6 +122,19 @@ test('balapan: pemain peserta balapan tidak dikejar', () => {
   const S = setup(2);
   const p0 = [...S.room.players.values()][0];
   void p0; S.room.racing = () => true;   // peserta balapan
-  run(S, 8, 200, { x0: 250 });
+  run(S, 8, 200);
   assert.equal(S.room.police.chases.size, 0);
+});
+
+test('kota aman: ngebut 200 km/j di dalam kota tidak pernah dikejar; masuk jembatan baru dikejar', () => {
+  const S = setup(2);
+  const p0 = [...S.room.players.values()][0];
+  // di kota: jalan lingkar utara dari x=-300 ke timur (kecepatan terukur server > 100 km/j)
+  S.x = -300; S.z = -330; run(S, 10, 200);
+  assert.ok(p0.kmh > 150, 'kecepatan terukur tinggi');
+  assert.equal(S.room.police.chases.size, 0, 'kota aman');
+  assert.equal(S.wss[1].json('police').filter((m) => m.e === 'chase').length, 0);
+  // gerbang: teleport tidak ada, jadi mulai langsung di pangkal jembatan (pemain lain mulai di sana)
+  const T = setup(1); T.x = BRIDGE.X0 + 5; T.z = BRIDGE.Z; run(T, 4, 200);
+  assert.equal(T.room.police.chases.size, 1, 'di jembatan dikejar');
 });
