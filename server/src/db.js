@@ -61,6 +61,7 @@ export function createDb({ url, dir, log = () => {}, retryMs = 5000, pingMs = 15
       db.migrated = true; db.status = 'ok'; log('[db] siap');
       pinger = setInterval(ping, pingMs); pinger.unref();
     } catch (e) {
+      if (closed) return;   // percobaan yang sedang berjalan saat close(): jangan catat/jadwalkan ulang
       db.status = 'down'; log(`[db] belum siap: ${e.message} (coba lagi ${retryMs / 1000} dtk)`);
       timer = setTimeout(attempt, retryMs); timer.unref();
     }
