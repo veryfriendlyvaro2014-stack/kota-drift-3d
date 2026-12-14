@@ -44,3 +44,24 @@ gzip -dc /opt/web/backups/kota-YYYY-MM-DD-HHMM.sql.gz | docker exec -i kota-db p
 
 ## Health
 `/ws/health` menyertakan `"db": "off" | "connecting" | "ok" | "down"`. Game tetap jalan walau DB `down` (multiplayer tidak bergantung pada DB); koneksi dicoba ulang tiap 5 detik.
+
+## Environment container `game`
+| Env | Fungsi |
+|---|---|
+| `DATABASE_URL` | `postgres://kota:<password>@db:5432/kota` (rahasia) |
+| `REQUIRE_AUTH=1` | hanya pemain berakun yang boleh masuk room (aktifkan setelah klien v3 terdeploy) |
+| `REQUIRE_VERIFIED=1` | beli & kode akses butuh email terverifikasi (aktifkan setelah SMTP berfungsi) |
+| `PUBLIC_URL` | `https://kotadrift.biwebs.biz.id` (dipakai di tautan email) |
+| `SMTP_URL`, `MAIL_FROM` | mis. `smtps://user:pass@smtp.brevo.com:465`, `Kota Drift <no-reply@kotadrift.biwebs.biz.id>`. Tanpa `SMTP_URL`, tautan email hanya dicatat di log server (`docker logs kota-game`) |
+| `UNLOCK_CODES` | kode akses part bergerbang |
+
+## HTTPS di origin
+`web` melayani 80 dan 443. Sertifikat self-signed ada di `/opt/web/certs/` (`origin.crt`/`origin.key`, 10 tahun) dan di-mount ke `/etc/nginx/certs`.
+- Cloudflare **Flexible**: CF -> VPS lewat HTTP port 80 (tidak terenkripsi).
+- Cloudflare **Full**: CF -> VPS lewat HTTPS port 443, sertifikat self-signed diterima tanpa verifikasi (terenkripsi, tidak terautentikasi).
+- Cloudflare **Full (strict)**: buat *Origin Certificate* di dashboard Cloudflare (SSL/TLS -> Origin Server), simpan sebagai `origin.crt`/`origin.key`, lalu `docker restart web`.
+Tidak ada redirect http->https di nginx (menyebabkan loop pada Flexible); aktifkan *Always Use HTTPS* di Cloudflare.
+
+## Mengaktifkan login wajib (urutan)
+1. Deploy kode (klien v3 + server). 2. Tambah `REQUIRE_AUTH=1` ke compose, `docker compose up -d game` (recreate). 3. Cek `docker logs kota-game` memuat `wajib login: true`.
+Bila perlu rollback cepat: hapus `REQUIRE_AUTH`, `docker compose up -d game`.
