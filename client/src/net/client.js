@@ -1,6 +1,7 @@
 import { PROTOCOL_VERSION, PING_INTERVAL_MS } from '../../../shared/constants.js';
 import { decodeSnapshot, encodeCarMsg, encodePropsMsg } from '../../../shared/protocol.js';
 import { logError, logWarn, logInfo, probeServer } from '../core/errorlog.js';
+import { api } from '../auth/api.js';
 
 // default: server di host yang sama (/ws diproxy Vite saat dev, nginx saat produksi)
 const WS_URL = import.meta.env.VITE_WS_URL || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
@@ -10,7 +11,7 @@ export const net = {
   joined: false, id: 0,
   online: 0, max: 0,
   rtt: 0, offset: 0,      // offset: waktu server − performance.now()
-  reject: null,           // 'full' | 'version' | 'kicked' | null
+  reject: null,           // 'full' | 'version' | 'kicked' | 'auth' | null
 };
 
 const handlers = new Map();
@@ -94,13 +95,26 @@ function onJson(m) {
       gotPong = true;
       return;
     }
-    case 'join': case 'leave': case 'own': case 'pings': case 'race': case 'unlock':
+    case 'join': case 'leave': case 'own': case 'pings': case 'race': case 'unlock': case 'coins':
       emit(m.t, m);
   }
 }
 
 function ping() { sendJson({ t: 'ping', c: performance.now(), r: Math.round(net.rtt) }); }
-function sendHello() { sendJson({ t: 'hello', v: PROTOCOL_VERSION, name: profile.name, color: profile.color, car: profile.car }); }
+// hello membawa TIKET sekali pakai dari server (cookie sesi -> /api/ws-ticket); nama/warna/mobil diambil server dari akun.
+// Tanpa API akun (dev tanpa database: 404/503) jatuh ke hello lama supaya server lokal tetap bisa dicoba.
+let helloBusy = false;
+async function sendHello() {
+  if (helloBusy) return;
+  helloBusy = true;
+  const r = await api('POST', '/ws-ticket');
+  helloBusy = false;
+  if (!isOpen()) return;
+  if (r.ok) { sendJson({ t: 'hello', v: PROTOCOL_VERSION, ticket: r.data.ticket }); return; }
+  if (r.status === 401) { net.reject = 'auth'; wantJoin = false; emit('status'); emit('auth-lost'); return; }
+  if (r.status === 404 || r.status === 503) { sendJson({ t: 'hello', v: PROTOCOL_VERSION, name: profile.name, color: profile.color, car: profile.car }); return; }
+  logWarn('net', 'gagal mengambil tiket WebSocket', { data: { status: r.status } });
+}
 
 // dipanggil saat MULAI; bila server belum tersambung, hello dikirim begitu koneksi terbuka
 export function join(p) {

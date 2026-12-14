@@ -2,7 +2,7 @@
 // format pesan, layout kota, atau urutan props berubah supaya client lama ditolak.
 import { WALL } from './map.js';
 
-export const PROTOCOL_VERSION = 2;   // 2: peta diperluas 7x7 -> 11x11 blok (layout kota & batas posisi berubah)
+export const PROTOCOL_VERSION = 3;   // 3: login akun (hello membawa tiket), koin dikredit server. 2: peta 11x11 blok
 
 export const MAX_PLAYERS = 10;
 export const TICK_HZ = 20;            // broadcast snapshot server

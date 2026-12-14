@@ -21,8 +21,9 @@ import { keys, typing } from './input.js';
 import { updateCamera } from './camera.js';
 import { hud, drawMini } from './hud.js';
 import { startNetwork, joinGame, updateNet, remotes } from './net/multiplayer.js';
-import { net } from './net/client.js';
+import { net, on } from './net/client.js';
 import { getProfile, lobbyReady, leaveLobby } from './lobby.js';
+import { runFlow } from './auth/ui.js';
 
 addEventListener('keydown', (e) => {
   if (typing(e)) return;
@@ -58,6 +59,13 @@ startNetwork();
 logInfo('app', 'game dimuat', { data: { layar: `${innerWidth}x${innerHeight}`, tampilan: `${view.w}x${view.h}`, diputar: view.rotated, sentuh: view.touch, dpr: devicePixelRatio } });
 const go = $('go');
 lobbyReady();
-go.addEventListener('click', () => { requestLandscape(); initAudio(); resumeAudio(); joinGame(getProfile()); leaveLobby(); game.started = true; $('start').style.display = 'none'; });
-addEventListener('keydown', (e) => { if (!game.started && (e.code === 'Enter')) go.click(); });
+go.addEventListener('click', async () => {
+  requestLandscape(); initAudio(); resumeAudio();   // harus sinkron di dalam gestur klik
+  go.disabled = true;
+  const prof = await getProfile();
+  joinGame(prof); leaveLobby(); game.started = true; $('start').classList.add('off');
+});
+runFlow();   // sinematik -> login -> lobi
+on('auth-lost', () => { alert('Sesi login berakhir. Halaman akan dimuat ulang.'); location.reload(); });
+addEventListener('keydown', (e) => { if (!game.started && !game.cine && !$('start').classList.contains('off') && e.code === 'Enter' && !typing(e)) go.click(); });
 window.__g = { staticStats, streamStatics, race, raceMessage, shop, chassis, vehicle, keys, camera, state, scene, renderer, world, drive, resetCar, props, net, remotes, get pr() { return quality.pr; }, get started() { return game.started; }, go: () => go.click() };

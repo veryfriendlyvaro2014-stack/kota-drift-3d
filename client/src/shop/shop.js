@@ -6,27 +6,24 @@ import { setCarParts } from '../car/parts.js';
 import { applyCarModel, preloadCarModels } from '../car/carModel.js';
 import { placeAt, updatePlaces } from '../world/places.js';
 import { coinSound } from '../audio.js';
-import { on, net, sendJson } from '../net/client.js';
+import { on } from '../net/client.js';
+import { api, errText } from '../auth/api.js';
 import {
   SLOTS, SLOT_BY_ID, ITEM_BY_ID, itemsOf, createSave, sanitizeSave, buy, equip, owns,
-  createEarner, earn, computeStats, estimateTopKmh, coinRate, START_COINS, isUnlocked, unlock,
+  computeStats, estimateTopKmh, coinRate, isUnlocked,
 } from '../../../shared/shop.js';
-import { buyCar, selectCar, ownsCar } from '../../../shared/cars.js';
+import { ownsCar } from '../../../shared/cars.js';
 
-/* ====================== simpanan (localStorage) ====================== */
-const KEY = 'kd-save-v1';
-let welcome = false;   // true bila ini save baru / save lama yang baru dapat modal awal
-const load = () => {
-  let raw = null; try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* data rusak: mulai baru */ }
-  welcome = !raw || !(raw.v >= 2);
-  return sanitizeSave(raw);
-};
-let save = load(), dirty = false, lastSave = 0;
-const earner = createEarner();
-function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* mode privat: abaikan */ } dirty = false; lastSave = performance.now(); }
-persist();   // simpan segera: save lama sudah bermigrasi, bonus tidak boleh diberikan lagi saat reload
-addEventListener('pagehide', () => { if (dirty) persist(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty) persist(); });
+/* ====================== data pemain ====================== */
+// Koin, mobil, dan part disimpan & diatur oleh SERVER (akun). `save` di sini hanya salinan terakhir dari server;
+// setiap perubahan lewat API dan jawabannya menggantikan salinan ini (setServerSave).
+const KEY = 'kd-save-v1';   // data lama sebelum ada akun: hanya DIBACA untuk impor sekali (auth/account.js)
+export function readLegacySave() {
+  try { const raw = JSON.parse(localStorage.getItem(KEY)); return raw && typeof raw === 'object' ? raw : null; } catch { return null; }
+}
+let save = createSave();
+const subs = [];
+export const onSave = (fn) => subs.push(fn);
 
 /* ====================== loadout -> mobil ====================== */
 let preview = null;   // { slot, id }: pratinjau part di toko (belum dibeli/dipasang)
@@ -37,6 +34,13 @@ function apply() {
 }
 preloadCarModels();
 apply();
+
+export function setServerSave(raw) {
+  save = sanitizeSave(raw); preview = null; apply();
+  if (typeof coinsChanged === 'function') coinsChanged(false);
+  if (game.menu) renderAll();
+  subs.forEach((fn) => fn(save));
+}
 
 /* ====================== elemen UI ====================== */
 const ui = $('shopui'), tabsEl = $('shopTabs'), listEl = $('shopList'), statsEl = $('shopStats'), promptEl = $('placePrompt');
@@ -128,10 +132,10 @@ function open(kind) {
   $('shopTitle').textContent = kind === 'shop' ? 'TOKO PART' : 'BENGKEL';
   $('shopSub').textContent = kind === 'shop' ? 'Beli part dengan koin hasil ngebut' : 'Pasang part yang sudah kamu beli';
   ui.dataset.kind = kind; ui.hidden = false; promptEl.hidden = true; lastPrompt = '';
-  renderAll(); persist();
+  renderAll();
 }
 function close() {
-  game.menu = null; preview = null; apply(); ui.hidden = true; persist();
+  game.menu = null; preview = null; apply(); ui.hidden = true;
 }
 
 addEventListener('keydown', (e) => {
@@ -144,21 +148,29 @@ tabsEl.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-slot]'); if (!b) return;
   tab = b.dataset.slot; preview = null; apply(); renderAll();
 });
+let busy = false;   // satu permintaan toko pada satu waktu (cegah klik ganda)
+async function shopCall(path, body, okText) {
+  if (busy) return;
+  busy = true;
+  const r = await api('POST', path, body);
+  busy = false;
+  if (r.ok) { preview = null; setServerSave(r.data.save); if (okText) toast(okText); coinSound(); }
+  else {
+    if (r.data.save) setServerSave(r.data.save);   // salinan terbaru dari server (mis. koin sudah berubah)
+    const e = r.data.error;
+    toast(e === 'poor' ? `Koin kurang ${fmt(r.data.need || 0)}` : errText(r));
+  }
+  renderAll();
+}
 listEl.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-act]');
   if (btn) {
     const act = btn.dataset.act, id = btn.dataset.id;
     if (act === 'unlock') { submitUnlock(id, btn.closest('.unlock-row').querySelector('input').value); return; }   // jangan render ulang: kolom kode jangan hilang
-    if (act === 'buy') {
-      const r = buy(save, id);
-      if (r.ok) { toast(`Dibeli: ${ITEM_BY_ID[id].name}. Pasang di Bengkel!`); preview = null; apply(); dirty = true; persist(); coinSound(); }
-      else toast(r.reason === 'poor' ? `Koin kurang ${fmt(r.need)}` : r.reason === 'locked' ? 'Part ini butuh kode akses dulu' : 'Tidak bisa dibeli');
-    } else if (act === 'equip') {
-      if (equip(save, tab, id).ok) { apply(); persist(); toast(`Terpasang: ${ITEM_BY_ID[id].name}`); }
-    } else if (act === 'unequip') {
-      if (equip(save, tab, null).ok) { apply(); persist(); }
-    }
-    renderAll(); return;
+    if (act === 'buy') shopCall('/shop/buy', { id }, `Dibeli: ${ITEM_BY_ID[id].name}. Pasang di Bengkel!`);
+    else if (act === 'equip') shopCall('/shop/equip', { slot: tab, id }, `Terpasang: ${ITEM_BY_ID[id].name}`);
+    else if (act === 'unequip') shopCall('/shop/equip', { slot: tab, id: null });
+    return;
   }
   if (e.target.closest('.unlock-row')) return;   // mengetik/mengklik kolom kode tidak memicu pratinjau (yang merender ulang kartu)
   const card = e.target.closest('.item[data-id]');   // pratinjau di toko
@@ -168,28 +180,26 @@ listEl.addEventListener('click', (e) => {
 /* ====================== kode akses part ====================== */
 // Part bergerbang (Knalpot Tank) butuh kode. Kode diverifikasi SERVER (daftar kode hanya ada di konfigurasi VPS, bukan di repo/bundle);
 // server menjawab id part yang dibuka. Setelah terbuka, part dibeli dengan koin seperti biasa.
-let ulPending = null, ulTimer = 0;
+let ulBusy = false;
 function ulSay(id, text, ok) { const el = listEl.querySelector(`.unlock-msg[data-msg="${id}"]`); if (el) { el.textContent = text; el.className = `unlock-msg ${ok ? 'ok' : 'bad'}`; } }
-function submitUnlock(id, code) {
+async function submitUnlock(id, code) {
   code = String(code).trim();
   if (!code) return ulSay(id, 'Masukkan kode dulu.', false);
-  if (net.status !== 'online') return ulSay(id, 'Server tidak terjangkau. Kode hanya bisa diperiksa saat online.', false);
-  if (ulPending) return;
-  ulPending = id; ulSay(id, 'Memeriksa kode…', true);
-  sendJson({ t: 'unlock', code });
-  ulTimer = setTimeout(() => { if (ulPending) { const x = ulPending; ulPending = null; ulSay(x, 'Tidak ada jawaban dari server, coba lagi.', false); } }, 6000);
+  if (ulBusy) return;
+  ulBusy = true; ulSay(id, 'Memeriksa kode…', true);
+  const r = await api('POST', '/shop/unlock', { code });
+  ulBusy = false;
+  if (!r.ok) return ulSay(id, r.data.error === 'invalid_code' ? 'Kode salah.' : errText(r), false);
+  coinSound(); toast(`🔓 Terbuka: ${ITEM_BY_ID[r.data.item].name}. Sekarang bisa dibeli!`);
+  setServerSave(r.data.save);
+  if (game.menu === 'shop') renderAll();
 }
 listEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches && e.target.matches('input[data-unlock]')) { e.preventDefault(); submitUnlock(e.target.dataset.unlock, e.target.value); }
 });
-on('unlock', (m) => {
-  if (!ulPending) return;
-  const id = ulPending; ulPending = null; clearTimeout(ulTimer);
-  if (!m.ok) return ulSay(id, m.reason === 'slow' ? 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.' : 'Kode salah.', false);
-  if (!unlock(save, m.item).ok) return ulSay(id, 'Kode tidak dikenali.', false);
-  dirty = true; persist(); coinSound(); toast(`🔓 Terbuka: ${ITEM_BY_ID[m.item].name}. Sekarang bisa dibeli!`);
-  if (game.menu === 'shop') renderAll();
-});
+
+// koin masuk dari server (ngebut / hadiah balapan): saldo baru dari database
+on('coins', (m) => { save.coins = m.coins; coinsChanged(true); if (m.delta > 0) coinSound(); subs.forEach((fn) => fn(save)); });
 
 /* ====================== zona masuk ====================== */
 let lastPrompt = '', nearPlace = null;
@@ -203,10 +213,7 @@ let hintRate = 0;
 export function updateShop(dt) {
   updatePlaces(performance.now() / 1000);
   if (!game.started || game.menu) return;
-  if (welcome) { welcome = false; toast(`🎁 Modal awal ${START_COINS} koin! Ngebut di atas 100 km/jam = 1 koin/detik, di atas 200 = 3 koin/detik.`); }
-  const kmh = state.speed * 3.6;
-  const n = earn(earner, save, dt, kmh);
-  if (n) { coinsChanged(true); coinSound(); dirty = true; }
+  const kmh = state.speed * 3.6;   // koin dihitung & disimpan server; di sini hanya petunjuk laju di HUD
   const rate = coinRate(kmh);
   if (rate !== hintRate) {
     hintRate = rate; coinHint.textContent = rate ? `${rate >= 3 ? '🔥🔥' : '🔥'} +${rate} koin/detik` : '';
@@ -216,13 +223,6 @@ export function updateShop(dt) {
   if (!nearPlace) setPrompt('');
   else if (kmh < MAX_ENTER_KMH) setPrompt(`Tekan <b>E</b> untuk masuk <b>${nearPlace.name}</b>`);
   else setPrompt(`Pelankan mobil (&lt; ${MAX_ENTER_KMH} km/h) untuk masuk <b>${nearPlace.name}</b>`);
-  if (dirty && performance.now() - lastSave > 3000) persist();
-}
-
-// hadiah dari luar toko (mis. balapan): tambah koin, simpan, dan beri umpan balik
-export function awardCoins(n) {
-  if (!(n > 0)) return;
-  save.coins += Math.floor(n); dirty = true; coinsChanged(true); coinSound(); persist();
 }
 
 /* ====================== garasi (dipakai lobi) ====================== */
@@ -232,9 +232,19 @@ export const garage = {
   get coins() { return save.coins; },
   get equipped() { return save.equipped; },
   owns: (id) => ownsCar(save, id),
-  show(id) { applyCarModel(car, id).then((changed) => { if (changed) setCarParts(car, loadout()); }); },
-  buy(id) { const r = buyCar(save, id); if (r.ok) { persist(); coinsChanged(true); coinSound(); } return r; },
-  select(id) { const r = selectCar(save, id); if (r.ok) { persist(); apply(); } return r; },
+  show(id) { return applyCarModel(car, id).then((changed) => { if (changed) setCarParts(car, loadout()); }); },
+  // async: hasil server { ok, reason?, need? } + salinan data terbaru
+  async buy(id) {
+    const r = await api('POST', '/cars/buy', { id });
+    if (r.data.save) setServerSave(r.data.save);
+    if (r.ok) coinSound();
+    return r.ok ? { ok: true } : { ok: false, reason: r.data.error || 'failed', need: r.data.need, text: errText(r) };
+  },
+  async select(id) {
+    const r = await api('POST', '/cars/select', { id });
+    if (r.data.save) setServerSave(r.data.save);
+    return r.ok ? { ok: true } : { ok: false, reason: r.data.error || 'failed', text: errText(r) };
+  },
 };
 
 export const shop = { get save() { return save; }, open, close, tick: updateShop };
