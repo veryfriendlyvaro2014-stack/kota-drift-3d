@@ -6,6 +6,7 @@ import {
   CITY_LIMIT, MAX_SPEED, NAME_MAX, CAR_COLORS,
 } from '../../shared/constants.js';
 import { CAR_BY_ID, DEFAULT_CAR } from '../../shared/cars.js';
+import { createEarner, earn } from '../../shared/shop.js';
 
 const MAX_CONNECTIONS = 40;          // termasuk yang masih di menu (belum hello)
 const MSG_PER_SEC = 120;             // di atas ini pesan dibuang
@@ -26,8 +27,10 @@ export function cleanName(name, id) {
 }
 
 export class Room {
-  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '' } = {}) {
+  // requireAuth: hello wajib membawa tiket (lihat auth/tickets.js); credit(userId, koin) -> Promise<saldo|null> menyimpan koin ke akun
+  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '', mono = now, tickets = null, requireAuth = false, credit = null } = {}) {
     this.log = log;
+    this.mono = mono; this.tickets = tickets; this.requireAuth = requireAuth; this.credit = credit; this.lastFlush = 0;
     this.unlockBook = unlock instanceof UnlockBook ? unlock : new UnlockBook(unlock);   // kode dari env UNLOCK_CODES (bukan dari repo)
     this.unlockLimit = new AttemptLimiter({ max: 10, windowMs: 10 * 60 * 1000 });        // cegah tebak kode: 10 percobaan / 10 menit / IP
     this.clock = clock;           // jam dinding (ms epoch); disuntikkan agar balapan bisa dites tanpa menunggu menit sungguhan
@@ -97,13 +100,21 @@ export class Room {
   join(c, m) {
     if (c.player) return;
     if (m.v !== PROTOCOL_VERSION) return this.send(c, { t: 'reject', reason: 'version' });
+    let acct = null;
+    if (this.requireAuth) {
+      acct = this.tickets && this.tickets.redeem(m.ticket);
+      if (!acct) return this.send(c, { t: 'reject', reason: 'auth' });
+      // satu akun = satu mobil di room: login baru menendang yang lama
+      for (const old of [...this.players.values()]) if (old.userId === acct.userId) this.kick(old.conn, 'akun dipakai dari tempat lain');
+    }
     if (this.players.size >= MAX_PLAYERS) return this.send(c, { t: 'reject', reason: 'full' });
     const used = new Set([...this.players.values()].map((p) => p.slot));
     let slot = 0; while (used.has(slot)) slot++;
     const id = this.allocId();
-    const color = Number.isInteger(m.color) && m.color >= 0 && m.color < CAR_COLORS.length ? m.color : slot % CAR_COLORS.length;
-    const car = typeof m.car === 'string' && CAR_BY_ID[m.car] ? m.car : DEFAULT_CAR;   // id tak dikenal -> mobil awal (kosmetik saja)
-    const p = { id, slot, conn: c, name: cleanName(m.name, id), color, car, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
+    const src = acct || m;   // akun: nama/warna/mobil dari server (tidak bisa dipalsukan klien); legacy: dari pesan hello
+    const color = Number.isInteger(src.color) && src.color >= 0 && src.color < CAR_COLORS.length ? src.color : slot % CAR_COLORS.length;
+    const car = typeof src.car === 'string' && CAR_BY_ID[src.car] ? src.car : DEFAULT_CAR;   // id tak dikenal -> mobil awal (kosmetik saja)
+    const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
     const others = [...this.players.values()].map(publicInfo);
     c.player = p; this.players.set(id, p);
     this.send(c, { t: 'welcome', id, slot, s: now(), players: others, props: this.propsSnapshot(), rn: this.race.msToNext(this.clock()) });
@@ -127,6 +138,7 @@ export class Room {
     const p = c.player;
     if (!p) return;
     c.player = null;
+    this.flushEarnings(p);
     this.players.delete(p.id);
     this.race.leave(p.id, this.clock());
     const ids = [];
@@ -145,7 +157,7 @@ export class Room {
   }
 
   onCar(p, dv, data) {
-    const s = readCar(dv, 1), t = now();
+    const s = readCar(dv, 1), t = this.mono();
     // teleport sah hanya bila server baru saja memerintahkannya (balapan) DAN client menandai reset;
     // flag reset saja tidak cukup, jadi tidak bisa dipakai melompat ke garis finish
     const tele = !!(s.reset && p.tp && t < p.tp);
@@ -153,11 +165,38 @@ export class Room {
       if (++p.bad > KICK_BAD_UPDATES) this.kick(p.conn, 'posisi tidak valid');
       return;
     }
-    if (tele) p.tp = 0;
+    if (tele) { p.tp = 0; p.eA = 0; }   // teleport balapan: ukuran kecepatan dimulai ulang
     p.bad = 0;
     p.bytes = new Uint8Array(data.subarray(1, 1 + CAR_BYTES));
     p.t = t; p.last = { x: s.x, y: s.y, z: s.z }; p.lastAt = t; p.lastV = Math.hypot(s.vx, s.vy, s.vz);
+    this.trackEarn(p, s, t);
     this.runRace(this.race.position(p.id, s.x, s.z, this.clock()));
+  }
+
+  /* ---------- koin dari ngebut (dihitung SERVER dari perpindahan nyata, bukan dari kecepatan yang diklaim klien) ---------- */
+  // Jendela >= 0,5 dtk: jarak garis lurus / waktu = kecepatan (rata-rata, tahan jitter jaringan). Jeda > 1,5 dtk tidak dihitung.
+  trackEarn(p, s, t) {
+    if (!p.userId || !this.credit) return;
+    if (!p.eA) { p.eA = t; p.eX = s.x; p.eZ = s.z; return; }
+    const dt = (t - p.eA) / 1000;
+    if (dt < 0.5) return;
+    const dist = Math.hypot(s.x - p.eX, s.z - p.eZ);
+    p.eA = t; p.eX = s.x; p.eZ = s.z;
+    if (dt > 1.5) return;
+    const kmh = (dist / dt) * 3.6;
+    for (let left = dt; left > 1e-9; left -= 0.25) p.pending += earn(p.earner, p.wallet, Math.min(0.25, left), kmh);   // earn() membatasi dt 0,25 dtk per panggilan (dibuat untuk frame)
+  }
+
+  // kirim koin tertunda ke DB (tiap ~5 dtk, dan saat pemain keluar) lalu beri tahu klien saldo barunya
+  flushEarnings(p) {
+    if (!p.userId || !this.credit || p.pending <= 0) return;
+    const n = p.pending; p.pending = 0;
+    this.creditPlayer(p, n, 'speed');
+  }
+  creditPlayer(p, n, why) {
+    Promise.resolve(this.credit(p.userId, n)).then((coins) => {
+      if (coins != null) this.send(p.conn, { t: 'coins', coins, delta: n, why });
+    }).catch((e) => this.log(`[ekonomi] gagal kredit #${p.userId}: ${e.message}`));
   }
 
   validCar(p, s, t, tele = false) {
@@ -260,12 +299,17 @@ export class Room {
         if (ev.tp) p.tp = now() + TP_WINDOW_MS;
         if (p.conn.ws.readyState === 1) p.conn.ws.send(s);
       }
+      if (ev.msg.e === 'result' && this.credit && Array.isArray(ev.msg.ranking)) {   // hadiah balapan dikredit server (bukan klien)
+        for (const r of ev.msg.ranking) { const p = this.players.get(r.id); if (p && p.userId && r.reward > 0) this.creditPlayer(p, r.reward, 'race'); }
+      }
       if (ev.msg.e === 'open' || ev.msg.e === 'result' || ev.msg.e === 'cancel' || ev.msg.e === 'grid') this.log(`balapan: ${ev.msg.e}${ev.msg.ranking ? ' ' + ev.msg.ranking.map((r) => `${r.rank}:${r.name}`).join(' ') : ''}`);
     }
   }
 
   tick() {
     this.runRace(this.race.update(this.clock(), this.players));
+    const mt = this.mono();
+    if (this.credit && mt - this.lastFlush >= 5000) { this.lastFlush = mt; for (const p of this.players.values()) this.flushEarnings(p); }
     if (!this.players.size) { this.dirtyProps.clear(); return; }
     const cars = [], props = [];
     for (const p of this.players.values()) if (p.bytes) cars.push({ id: p.id, t: p.t, bytes: p.bytes });
