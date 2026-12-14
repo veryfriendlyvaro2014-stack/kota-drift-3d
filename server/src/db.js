@@ -44,10 +44,10 @@ export async function migrate(pool, dir, log = () => {}) {
 }
 
 // status: 'off' (tanpa DATABASE_URL) | 'connecting' | 'ok' | 'down'
-export function createDb({ url, dir, log = () => {}, retryMs = 5000, pingMs = 15000 } = {}) {
+export function createDb({ url, dir, log = () => {}, retryMs = 5000, pingMs = 15000, poolOptions = {} } = {}) {
   const db = { status: url ? 'connecting' : 'off', pool: null, applied: [] };
   if (!url) return Object.assign(db, { start() {}, async close() {}, query() { throw new Error('database tidak dikonfigurasi'); } });
-  db.pool = new pg.Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 30000 });
+  db.pool = new pg.Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 30000, ...poolOptions });
   db.pool.on('error', (e) => log(`[db] error koneksi idle: ${e.message}`));   // tanpa handler ini error idle mematikan proses
   let timer = null, pinger = null, closed = false;
   const ping = async () => {
@@ -61,6 +61,7 @@ export function createDb({ url, dir, log = () => {}, retryMs = 5000, pingMs = 15
       db.migrated = true; db.status = 'ok'; log('[db] siap');
       pinger = setInterval(ping, pingMs); pinger.unref();
     } catch (e) {
+      if (closed) return;   // percobaan yang sedang berjalan saat close(): jangan catat/jadwalkan ulang
       db.status = 'down'; log(`[db] belum siap: ${e.message} (coba lagi ${retryMs / 1000} dtk)`);
       timer = setTimeout(attempt, retryMs); timer.unref();
     }
