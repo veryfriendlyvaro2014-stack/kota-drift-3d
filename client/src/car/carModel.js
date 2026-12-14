@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { CAR_BY_ID, DEFAULT_CAR } from '../../../shared/cars.js';
+import { logWarn } from '../core/errorlog.js';
 import { scene } from '../core/renderer.js';
 import { onPreset, timeOfDay } from '../world/sky.js';
 
@@ -60,8 +63,165 @@ onPreset((p) => {
   for (const c of cars) { c.tailBase = tailBaseFor(p); for (const l of c.headLights) l.intensity = 2200 * p.head; }
 });
 
+const PROC_DIMS = { sx: 1, sz: 1, halfLen: 2.1 };
+const WHEEL_REST = [[-1.35, -0.2, 0.92], [-1.35, -0.2, -0.92], [1.35, -0.2, 0.92], [1.35, -0.2, -0.92]];   // pusat roda fisika (lokal chassis), urutan = indeks roda vehicle
+export const GROUND_Y = -0.58;                                                                          // aspal di sistem lokal chassis (pusat roda diam -0.2, jari-jari 0.38)
+
+/* ====================== model 3D (glb) ====================== */
+// File ada di client/public/models; sumber & lisensi di CREDITS.txt. Semua model menghadap +Z; di game depan = -X.
+// len = panjang mobil di game (m). Peran material dikenali dari nama material pada file.
+const MODELS = {
+  coupe: { file: 'coupe.glb', len: 4.3, paint: ['White'], glass: ['Windows'], lamp: ['Headlights'], tail: ['TailLights'], tire: ['Black'] },
+  muscle: { file: 'muscle.glb', len: 4.8, paint: ['Body'], glass: ['Windows.002'], lamp: ['Headlights', 'Long Headlights', 'Sidelights'], tail: ['Tailights.002', 'Brakelights'], tire: ['Tire 0', 'Tire 1'], rim: ['Middle'] },
+  gtr: { file: 'gtr.glb', len: 4.6, paint: ['chasis', 'chasis_NONE'], glass: ['glass'], lamp: ['light'], tail: ['redlight'], tire: ['tire'], rim: ['rim'] },
+};
+const WHEEL_NAME = /wheel|circle/i;
+const cache = new Map();   // id model -> Promise<gltf>
+function loadModel(id) {
+  if (!cache.has(id)) {
+    const p = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${MODELS[id].file}`);
+    p.catch(() => cache.delete(id));   // gagal (jaringan): boleh dicoba lagi nanti
+    cache.set(id, p);
+  }
+  return cache.get(id);
+}
+// unduh semua model di latar belakang saat game dimuat, supaya ganti mobil di lobi langsung tampil
+export const preloadCarModels = () => Promise.allSettled(Object.keys(MODELS).map(loadModel));
+
+const quadKey = (front, left) => (front ? 0 : 2) + (left ? 0 : 1);   // sama dengan urutan roda vehicle: depan-kiri(+z), depan-kanan, belakang-kiri, belakang-kanan
+
+function makeMaterials(cfg, color) {
+  const has = (list, name) => list && list.includes(name);
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.55, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.03 });
+  const tail = new THREE.MeshStandardMaterial({ color: 0x330000, emissive: 0xff1a1a, emissiveIntensity: 1 });
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d4, emissiveIntensity: 1.6 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x06090d, metalness: 0.9, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02 });
+  const tire = new THREE.MeshStandardMaterial({ color: 0x0d0d0e, roughness: 0.85, metalness: 0 });
+  const rim = new THREE.MeshStandardMaterial({ color: 0xcfd4dc, roughness: 0.2, metalness: 1 });
+  const other = new Map();
+  const pick = (m) => {
+    if (has(cfg.paint, m.name)) return paint;
+    if (has(cfg.tail, m.name)) return tail;
+    if (has(cfg.lamp, m.name)) return lamp;
+    if (has(cfg.glass, m.name)) return glass;
+    if (has(cfg.tire, m.name)) return tire;
+    if (has(cfg.rim, m.name)) return rim;
+    if (!other.has(m)) other.set(m, new THREE.MeshStandardMaterial({ color: m.color, roughness: 0.45, metalness: 0.45 }));   // trim, interior, dll
+    return other.get(m);
+  };
+  return { paint, tail, pick };
+}
+
+// Bangun visual dari model: skala + putar (depan -> -X), pisahkan 4 roda, taruh roda di aspal. null bila model tak sesuai.
+function buildModelVisual(id, gltf, color) {
+  const cfg = MODELS[id];
+  gltf.scene.updateMatrixWorld(true);
+  const meshes = []; gltf.scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  if (!meshes.length) return null;
+  const raw = new THREE.Box3().setFromObject(gltf.scene), s = cfg.len / (raw.max.z - raw.min.z);
+  const M = new THREE.Matrix4().makeScale(s, s, s).multiply(new THREE.Matrix4().makeRotationY(-Math.PI / 2));
+  const mats = makeMaterials(cfg, color);
+  const baked = meshes.map((o) => ({ o, g: o.geometry.clone().applyMatrix4(o.matrixWorld).applyMatrix4(M), wheel: WHEEL_NAME.test(o.name) }));
+  const all = new THREE.Box3(); for (const b of baked) { b.g.computeBoundingBox(); all.union(b.g.boundingBox); }
+  const c = all.getCenter(new THREE.Vector3());
+
+  // roda: pecah tiap mesh roda menjadi 4 kuadran (ada model yang menyatukan 2 roda dalam satu mesh)
+  const quads = [0, 1, 2, 3].map(() => new Map());   // tiap kuadran: material asli -> posisi segitiga
+  const body = [];
+  for (const { o, g, wheel } of baked) {
+    const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (!wheel) { body.push({ g, mat }); continue; }
+    const ng = g.index ? g.toNonIndexed() : g, pos = ng.attributes.position.array;
+    for (let i = 0; i < pos.length; i += 9) {
+      const cx = (pos[i] + pos[i + 3] + pos[i + 6]) / 3, cz = (pos[i + 2] + pos[i + 5] + pos[i + 8]) / 3;
+      const k = quadKey(cx < c.x, cz > c.z), m = quads[k];
+      if (!m.has(mat)) m.set(mat, []);
+      m.get(mat).push(...pos.slice(i, i + 9));
+    }
+  }
+  if (quads.some((q) => q.size === 0)) return null;
+
+  const wheels = [], centers = [], radii = [];
+  for (const q of quads) {
+    const bb = new THREE.Box3(), parts = [];
+    for (const [mat, arr] of q) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); g.computeVertexNormals();
+      g.computeBoundingBox(); bb.union(g.boundingBox); parts.push({ g, mat });
+    }
+    const ctr = bb.getCenter(new THREE.Vector3());
+    const w = new THREE.Group();
+    for (const { g, mat } of parts) {
+      g.translate(-ctr.x, -ctr.y, -ctr.z);
+      const m = new THREE.Mesh(g, mats.pick(mat)); m.castShadow = true; w.add(m);
+    }
+    wheels.push(w); centers.push(ctr); radii.push((bb.max.y - bb.min.y) / 2);
+  }
+  const R = radii.reduce((a, b) => a + b, 0) / 4;
+  const midX = centers.reduce((a, v) => a + v.x, 0) / 4, midZ = centers.reduce((a, v) => a + v.z, 0) / 4;
+  const dy = GROUND_Y - Math.min(...centers.map((v, i) => v.y - radii[i]));   // roda paling bawah tepat di aspal
+  const off = new THREE.Vector3(-midX, dy, -midZ);
+
+  const root = new THREE.Group();
+  for (const { g, mat } of body) {
+    const m = new THREE.Mesh(g, mats.pick(mat)); m.castShadow = true; root.add(m);
+  }
+  root.position.set(off.x, off.y - 0.15, off.z);   // grup mobil sendiri sudah dinaikkan 0.15
+  const group = new THREE.Group(); group.position.y = 0.15; group.add(root);
+
+  const wheelOff = centers.map((v, i) => new THREE.Vector3(v.x + off.x - WHEEL_REST[i][0], v.y + off.y - WHEEL_REST[i][1], v.z + off.z - WHEEL_REST[i][2]));
+  const halfLen = (all.max.x - all.min.x) / 2, halfW = (all.max.z - all.min.z) / 2;
+  const refs = { stockTips: [], stockWing: [], stockFront: { visible: true }, stockRear: { visible: true } };
+  return { group, wheels, wheelOff, wheelR: R, refs, paint: mats.paint, tailMat: mats.tail, dims: { sx: halfLen / 2.1, sz: halfW / 0.95, halfLen }, halfW };
+}
+
+function disposeObj(o) {
+  o.traverse((m) => {
+    if (!m.isMesh) return;
+    m.geometry.dispose();
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mat.dispose();
+  });
+}
+
+// ganti isi visual mobil (badan + 4 roda) tanpa mengganti objek `car`, sehingga semua referensi tetap valid
+function swapVisual(car, v) {
+  const shown = car.wheels.length ? car.wheels[0].visible : true;
+  v.paint.color.copy(car.paint.color);   // warna pilihan pemain dipertahankan
+  car.mesh.remove(car.body); disposeObj(car.body);
+  for (const w of car.wheels) { scene.remove(w); disposeObj(w); }
+  car.body = v.group; car.mesh.add(v.group);
+  car.wheels = v.wheels; for (const w of v.wheels) { w.visible = shown; scene.add(w); }
+  car.refs = v.refs; car.paint = v.paint; car.tailMat = v.tailMat;
+  car.wheelOff = v.wheelOff; car.wheelR = v.wheelR; car.dims = v.dims;
+  car.tips = scaleTips(STOCK_TIPS, v.dims);
+  const hw = (v.halfW ?? 0.95) / 0.95;
+  car.headLights.forEach((sp, i) => { const sg = i ? 1 : -1; sp.position.set(-v.dims.halfLen, 0.25, sg * 0.62 * hw); });
+}
+
+const STOCK_TIPS = [[2.2, -0.05, -0.5], [2.2, -0.05, 0.5]];
+export const scaleTips = (tips, d) => tips.map(([x, y, z]) => [x * d.sx, y, z * d.sz]);
+
+// Pasang mobil (id dari shared/cars.js) ke visual. Mengembalikan true bila visual berubah (caller perlu memasang ulang part).
+export async function applyCarModel(car, carId) {
+  const def = CAR_BY_ID[carId], id = def?.model;
+  const tok = (car.tok = (car.tok || 0) + 1);
+  if (car.carId === (def ? def.id : DEFAULT_CAR) && car.built) return false;
+  let v = null;
+  if (id && MODELS[id]) {
+    let gltf; try { gltf = await loadModel(id); } catch (e) { logWarn('car', 'model gagal dimuat', { data: { id, err: String(e?.message || e) } }); return false; }
+    if (car.tok !== tok || car.disposed) return false;
+    v = buildModelVisual(id, gltf, car.paint.color.getHex());
+    if (!v) { logWarn('car', 'model tidak sesuai, pakai mobil awal', { data: { id } }); return false; }
+  } else {
+    const b = buildCar(car.paint.color.getHex());
+    v = { group: b.group, wheels: [0, 1, 2, 3].map(buildWheel), wheelOff: null, wheelR: 0.38, refs: b.refs, paint: b.paint, tailMat: b.tailMat, dims: PROC_DIMS };
+  }
+  swapVisual(car, v);
+  car.carId = def ? def.id : DEFAULT_CAR; car.built = true;
+  return true;
+}
+
 // headlights=false untuk mobil remote: tiap SpotLight menambah biaya shader di semua material
-export function createCarVisual(color = DEFAULT_COLOR, { headlights = true } = {}) {
+export function createCarVisual(color = DEFAULT_COLOR, { headlights = true, carId = DEFAULT_CAR } = {}) {
   const { group, tailMat, paint, refs } = buildCar(color);
   const mesh = new THREE.Group(); mesh.add(group); scene.add(mesh);
   const wheels = [0, 1, 2, 3].map(() => { const w = buildWheel(); scene.add(w); return w; });
@@ -70,19 +230,14 @@ export function createCarVisual(color = DEFAULT_COLOR, { headlights = true } = {
     const sp = new THREE.SpotLight(0xfff0d0, 2200 * timeOfDay.preset.head, 140, 0.5, 0.6, 2); sp.position.set(-2.1, 0.25, s * 0.62);
     const tg = new THREE.Object3D(); tg.position.set(-30, -0.4, s * 0.5); mesh.add(tg); sp.target = tg; mesh.add(sp); headLights.push(sp);
   }
-  const car = { mesh, body: group, refs, tips: [[2.2, -0.05, -0.5], [2.2, -0.05, 0.5]], wheels, tailMat, paint, headLights, tailBase: tailBaseFor(timeOfDay.preset) };
+  const car = { mesh, body: group, refs, tips: STOCK_TIPS, wheels, tailMat, paint, headLights, tailBase: tailBaseFor(timeOfDay.preset), wheelOff: null, wheelR: 0.38, dims: PROC_DIMS, carId: DEFAULT_CAR, built: true, tok: 0, disposed: false };
   cars.push(car);
+  if (carId !== DEFAULT_CAR) applyCarModel(car, carId);
   return car;
 }
 
 export function disposeCarVisual(car) {
+  car.disposed = true;
   const i = cars.indexOf(car); if (i >= 0) cars.splice(i, 1);
-  for (const o of [car.mesh, ...car.wheels]) {
-    scene.remove(o);
-    o.traverse((m) => {
-      if (!m.isMesh) return;
-      m.geometry.dispose();
-      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mat.dispose();
-    });
-  }
+  for (const o of [car.mesh, ...car.wheels]) { scene.remove(o); disposeObj(o); }
 }

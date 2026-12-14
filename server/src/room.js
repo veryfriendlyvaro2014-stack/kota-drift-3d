@@ -5,6 +5,7 @@ import {
   PROTOCOL_VERSION, MAX_PLAYERS, TICK_HZ, PING_INTERVAL_MS, IDLE_KICK_MS, PROP_STALE_MS,
   CITY_LIMIT, MAX_SPEED, NAME_MAX, CAR_COLORS,
 } from '../../shared/constants.js';
+import { CAR_BY_ID, DEFAULT_CAR } from '../../shared/cars.js';
 
 const MAX_CONNECTIONS = 40;          // termasuk yang masih di menu (belum hello)
 const MSG_PER_SEC = 120;             // di atas ini pesan dibuang
@@ -101,7 +102,8 @@ export class Room {
     let slot = 0; while (used.has(slot)) slot++;
     const id = this.allocId();
     const color = Number.isInteger(m.color) && m.color >= 0 && m.color < CAR_COLORS.length ? m.color : slot % CAR_COLORS.length;
-    const p = { id, slot, conn: c, name: cleanName(m.name, id), color, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
+    const car = typeof m.car === 'string' && CAR_BY_ID[m.car] ? m.car : DEFAULT_CAR;   // id tak dikenal -> mobil awal (kosmetik saja)
+    const p = { id, slot, conn: c, name: cleanName(m.name, id), color, car, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
     const others = [...this.players.values()].map(publicInfo);
     c.player = p; this.players.set(id, p);
     this.send(c, { t: 'welcome', id, slot, s: now(), players: others, props: this.propsSnapshot(), rn: this.race.msToNext(this.clock()) });
@@ -284,4 +286,4 @@ export class Room {
   }
 }
 
-const publicInfo = (p) => ({ id: p.id, name: p.name, color: p.color, slot: p.slot });
+const publicInfo = (p) => ({ id: p.id, name: p.name, color: p.color, car: p.car, slot: p.slot });

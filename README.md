@@ -183,3 +183,25 @@ Game otomatis tampil **mendatar** di HP dan HUD-nya diringkas:
 - **Cadangan bila kunci ditolak/tidak didukung** (iPhone, tab bawaan aplikasi lain): seluruh tampilan diputar 90° lewat CSS sehingga game tetap mendatar saat HP dipegang tegak; putar HP dan game langsung kembali normal. Saat mengetik nama, tampilan tidak ikut berputar walau papan ketik mengecilkan layar.
 - **HUD ringkas** untuk layar pendek (tinggi <= 520 px): minimap kecil di kiri atas, speedometer/koin/jam ringkas di kanan atas, tombol kontrol 58 px di sudut bawah, panel toko di sisi kanan dengan tab satu baris, banner balapan dan hasil diperkecil. Daftar pemain disembunyikan di layar pendek.
 - Logika keputusannya murni dan dites (`shared/viewport.js`); modul client: `client/src/core/viewport.js`. Tambahkan `?touch=1` di URL untuk memaksa mode sentuh (menguji tata letak HP di desktop).
+
+## Garasi mobil (lobi)
+
+Sebelum masuk game, lobi menampilkan mobil 3D yang berputar pelan. Panah ◀ ▶ (atau tombol panah keyboard) mengganti mobil; harga dibayar dengan koin hasil ngebut.
+
+| Mobil | Harga | Kecepatan | Akurasi (grip + kemudi) |
+|---|---|---|---|
+| Kota GT (bawaan, buatan kode) | 0 | x1,00 | x1,00 |
+| Sport Coupe | 1.000 | x1,10 | x1,08 |
+| Muscle R | 2.000 | x1,22 | x1,15 |
+| Super GT | 3.000 | x1,35 | x1,26 |
+
+- Katalog & stat: `shared/cars.js` (dites di `shared/cars.test.js`). Pilihan mobil tersimpan di `kd-save-v1` (`cars`, `car`) dan dikirim ke server saat `hello`, sehingga pemain lain melihat model yang sama.
+- Model glb ada di `client/public/models/` dan dimuat di `client/src/car/carModel.js` (diskalakan, diputar agar depan = -X, 4 roda dipisah supaya berputar/berbelok, material cat/kaca/lampu/ban dibuat ulang agar memantulkan cahaya lingkungan).
+- Part toko tetap bisa dipasang di mobil model (digambar untuk badan standar lalu diregangkan mengikuti ukuran model).
+
+### Kredit model 3D (poly.pizza)
+- *Sports Car* oleh Quaternius, CC0: https://poly.pizza/m/1mkmFkAz5v
+- *2015 Dodge Challenger* oleh Grzybek, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): https://poly.pizza/m/1jB8I4t5w4
+- *Nissan GTR* oleh David Sirera, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): https://poly.pizza/m/a_HKCtYAv2W
+
+Kredit juga tampil di lobi dan di `client/public/models/CREDITS.txt`.

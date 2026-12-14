@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { clamp, lerp, damp } from '../core/util.js';
 import { game } from '../core/game.js';
@@ -34,7 +35,7 @@ chassis.addEventListener('collide', (e) => {
 /* ====================== simulasi mobil ====================== */
 const ENGINE = 2200, BRAKE = 70, GEAR_MAX = [16, 28, 40, 52, 66, 85];
 // pengaruh part dari toko (shared/shop.js computeStats); netral = mobil standar
-export const tune = { power: 1, accel: 1, drag: 1, down: 1, thrust: 0, flame: 0, tone: 0 };
+export const tune = { power: 1, accel: 1, drag: 1, down: 1, thrust: 0, flame: 0, tone: 0, grip: 1, steer: 1 };   // grip/steer dari mobil yang dipilih (shared/cars.js)
 export const setTune = (s) => Object.assign(tune, s);
 let demoT = 0, demoPrev = false;   // saat berada di menu toko/bengkel: peragakan asap & api knalpot
 let steer = 0, flipT = 0;
@@ -88,8 +89,8 @@ export function drive(dt) {
   const fs = v.dot(fwdW), vlat = v.dot(rightW);
   // kemudi bergantung kecepatan
   // kemudi menyempit sesuai kecepatan; di atas 55 m/s makin diredam supaya mobil tidak lepas kendali di ratusan km/jam
-  const maxS = lerp(0.58, 0.17, clamp(speed / 55, 0, 1)) / (1 + (Math.max(0, speed - 55) / 90) ** 2), tgt = ((L ? 1 : 0) - (R ? 1 : 0)) * maxS;
-  steer = damp(steer, tgt, tgt ? 7 : 11, dt);
+  const maxS = lerp(0.58, 0.17, clamp(speed / 55, 0, 1)) / (1 + (Math.max(0, speed - 55) / 90) ** 2) * (1 + (tune.steer - 1) * 0.6), tgt = ((L ? 1 : 0) - (R ? 1 : 0)) * maxS;
+  steer = damp(steer, tgt, (tgt ? 7 : 11) * tune.steer, dt);   // mobil lebih akurat: kemudi lebih responsif
   vehicle.setSteeringValue(steer, 0); vehicle.setSteeringValue(steer, 1);
   let eng = 0, brk = 0;
   const eMul = tune.power * (1 + (tune.accel - 1) * clamp(1 - speed / 45, 0, 1));   // gearbox: akselerasi terasa di kecepatan rendah
@@ -99,7 +100,7 @@ export function drive(dt) {
   vehicle.applyEngineForce(0, 0); vehicle.applyEngineForce(0, 1); vehicle.applyEngineForce(eng, 2); vehicle.applyEngineForce(eng, 3);
   vehicle.setBrake(brk * 0.6, 0); vehicle.setBrake(brk * 0.6, 1);
   const rb = hb ? BRAKE * 1.8 : brk * 0.4; vehicle.setBrake(rb, 2); vehicle.setBrake(rb, 3);
-  const grip = 1 + (tune.down - 1) * 0.12;   // downforce aero menambah cengkeraman
+  const grip = (1 + (tune.down - 1) * 0.12) * tune.grip;   // downforce aero menambah cengkeraman
   const rg = (hb ? 0.65 : 1.7) * grip; vehicle.wheelInfos[2].frictionSlip = vehicle.wheelInfos[3].frictionSlip = rg;
   vehicle.wheelInfos[0].frictionSlip = vehicle.wheelInfos[1].frictionSlip = 2.0 * grip;
   // hambatan udara & downforce
@@ -125,9 +126,15 @@ export function drive(dt) {
   updateAudio(state.rpm, hold ? 0 : state.th, slip, speed, tune.tone);
 }
 
+const wheelO = new THREE.Vector3();
 export function syncLocalCar() {
   car.mesh.position.copy(chassis.position); car.mesh.quaternion.copy(chassis.quaternion);
-  for (let i = 0; i < 4; i++) { vehicle.updateWheelTransform(i); const t = vehicle.wheelInfos[i].worldTransform; car.wheels[i].position.copy(t.position); car.wheels[i].quaternion.copy(t.quaternion); }
+  for (let i = 0; i < 4; i++) {
+    vehicle.updateWheelTransform(i); const t = vehicle.wheelInfos[i].worldTransform, w = car.wheels[i];
+    w.position.copy(t.position); w.quaternion.copy(t.quaternion);
+    // model 3D: roda ditaruh di lubang rodanya sendiri (jarak sumbu roda & ukuran ban beda dengan fisika)
+    if (car.wheelOff) w.position.add(wheelO.copy(car.wheelOff[i]).applyQuaternion(car.mesh.quaternion));
+  }
   car.tailMat.emissiveIntensity = state.brk ? 4.5 : car.tailBase;
 }
 

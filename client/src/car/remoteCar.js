@@ -33,9 +33,9 @@ function nameSprite(name, color) {
 }
 
 export class RemoteCar {
-  constructor({ id, name, color }) {
+  constructor({ id, name, color, car }) {
     this.id = id; this.name = name; this.color = color;
-    this.car = createCarVisual(CAR_COLORS[color % CAR_COLORS.length], { headlights: false });
+    this.car = createCarVisual(CAR_COLORS[color % CAR_COLORS.length], { headlights: false, carId: car });
     this.car.mesh.visible = false; this.car.wheels.forEach((w) => (w.visible = false));
     // body kinematik: mobil lokal bisa menabraknya, tapi ia tidak menggeser props
     this.body = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC });
@@ -68,11 +68,12 @@ export class RemoteCar {
     // roda: belok dari steer, putar dari kecepatan maju (depan model = -X)
     fwd.set(-1, 0, 0).applyQuaternion(m.quaternion);
     const fs = s.vx * fwd.x + s.vy * fwd.y + s.vz * fwd.z;
-    this.spin += (fs * dt) / WHEEL_R;
+    this.spin += (fs * dt) / this.car.wheelR;
     spinQ.setFromAxisAngle(Zax, this.spin);
     WHEELS.forEach(([x, z, front], i) => {
       const w = this.car.wheels[i];
-      w.position.copy(m.localToWorld(tmpV.set(x, WHEEL_Y, z)));
+      const o = this.car.wheelOff?.[i];
+      w.position.copy(m.localToWorld(o ? tmpV.set(x + o.x, WHEEL_Y + o.y, z + o.z) : tmpV.set(x, WHEEL_Y, z)));
       steerQ.setFromAxisAngle(Y, front ? s.steer : 0);
       w.quaternion.copy(m.quaternion).multiply(tmpQ.copy(steerQ).multiply(spinQ));
     });

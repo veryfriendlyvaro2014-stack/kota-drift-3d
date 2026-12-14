@@ -58,6 +58,18 @@ test('join: versi protokol beda ditolak', () => {
   assert.equal(room.players.size, 0);
 });
 
+test('mobil pilihan diteruskan ke pemain lain; id tak dikenal jadi mobil awal', () => {
+  const room = new Room({ log: () => {}, timers: false });
+  const a = new FakeWs(), b = new FakeWs(), c = new FakeWs();
+  for (const w of [a, b, c]) room.connect(w);
+  a.msg({ t: 'hello', v: PROTOCOL_VERSION, name: 'A', car: 'gtr' });
+  b.msg({ t: 'hello', v: PROTOCOL_VERSION, name: 'B', car: '<script>' });
+  c.msg({ t: 'hello', v: PROTOCOL_VERSION, name: 'C' });
+  assert.equal(b.json('welcome')[0].players[0].car, 'gtr');       // B melihat mobil A
+  assert.equal(a.json('join')[0].p.car, 'kota');                  // id ngawur dibersihkan
+  assert.equal(c.json('welcome')[0].players.find((p) => p.name === 'C' || p.name === 'B').car, 'kota');
+});
+
 test('nama dibersihkan dan dipotong', () => {
   assert.equal(cleanName('  <b>Budi</b>\u0007  ', 1), 'bBudi/b');
   assert.equal(cleanName('', 4), 'Pemain 4');

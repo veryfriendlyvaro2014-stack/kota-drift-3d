@@ -100,7 +100,7 @@ function onJson(m) {
 }
 
 function ping() { sendJson({ t: 'ping', c: performance.now(), r: Math.round(net.rtt) }); }
-function sendHello() { sendJson({ t: 'hello', v: PROTOCOL_VERSION, name: profile.name, color: profile.color }); }
+function sendHello() { sendJson({ t: 'hello', v: PROTOCOL_VERSION, name: profile.name, color: profile.color, car: profile.car }); }
 
 // dipanggil saat MULAI; bila server belum tersambung, hello dikirim begitu koneksi terbuka
 export function join(p) {

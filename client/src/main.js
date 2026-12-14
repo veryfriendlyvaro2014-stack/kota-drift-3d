@@ -22,7 +22,7 @@ import { updateCamera } from './camera.js';
 import { hud, drawMini } from './hud.js';
 import { startNetwork, joinGame, updateNet, remotes } from './net/multiplayer.js';
 import { net } from './net/client.js';
-import { getProfile } from './lobby.js';
+import { getProfile, lobbyReady, leaveLobby } from './lobby.js';
 
 addEventListener('keydown', (e) => {
   if (typing(e)) return;
@@ -57,7 +57,7 @@ requestAnimationFrame(frame);
 startNetwork();
 logInfo('app', 'game dimuat', { data: { layar: `${innerWidth}x${innerHeight}`, tampilan: `${view.w}x${view.h}`, diputar: view.rotated, sentuh: view.touch, dpr: devicePixelRatio } });
 const go = $('go');
-go.disabled = false; go.textContent = 'MULAI MENGEMUDI';
-go.addEventListener('click', () => { requestLandscape(); initAudio(); resumeAudio(); joinGame(getProfile()); game.started = true; $('start').style.display = 'none'; });
+lobbyReady();
+go.addEventListener('click', () => { requestLandscape(); initAudio(); resumeAudio(); joinGame(getProfile()); leaveLobby(); game.started = true; $('start').style.display = 'none'; });
 addEventListener('keydown', (e) => { if (!game.started && (e.code === 'Enter')) go.click(); });
 window.__g = { staticStats, streamStatics, race, raceMessage, shop, chassis, vehicle, keys, camera, state, scene, renderer, world, drive, resetCar, props, net, remotes, get pr() { return quality.pr; }, get started() { return game.started; }, go: () => go.click() };

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SLOTS } from '../../../shared/shop.js';
+import { scaleTips } from './carModel.js';
 
 // Model visual suku cadang. Koordinat lokal grup mobil: depan = -X, belakang = +X, atas = +Y.
 // Bumper/spoiler/skirt berwarna cat mobil (paint) supaya ikut warna pilihan pemain.
@@ -97,6 +98,7 @@ export function setCarParts(car, loadout) {
   const old = group.get(car);
   if (old) { car.body.remove(old); old.traverse((m) => { if (m.isMesh) m.geometry.dispose(); }); }   // material dibagi: tidak di-dispose
   const g = new THREE.Group(); g.name = 'parts';
+  const d = car.dims || { sx: 1, sz: 1 }; g.scale.set(d.sx, 1, d.sz);   // part digambar untuk badan standar; model lain: diregangkan mengikuti panjang/lebar
   for (const slot of SLOTS) {
     const fn = BUILDERS[loadout[slot.id]];
     if (fn) for (const m of fn(car.paint)) g.add(m);
@@ -111,5 +113,5 @@ export function setCarParts(car, loadout) {
     const sp = !!loadout.spoiler;
     r.stockWing.forEach((m) => { m.visible = !sp; });
   }
-  car.tips = exhaustPoints(loadout.exhaust);
+  car.tips = scaleTips(exhaustPoints(loadout.exhaust), d);
 }

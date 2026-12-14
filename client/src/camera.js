@@ -25,8 +25,8 @@ function menuCamera(dt, cp) {
   camera.fov = damp(camera.fov, 44, 6, dt);
 }
 function applyShift(dt) {
-  const wide = view.w >= 700, on = !!game.menu;   // panel toko di kanan: HP mendatar (panel 48% lebar) menggeser mobil lebih jauh
-  shift.x = damp(shift.x, on && wide ? view.w * (view.short ? 0.22 : 0.15) : 0, 6, dt); shift.y = damp(shift.y, on && !wide ? view.h * 0.2 : 0, 6, dt);
+  const wide = view.w >= 700, on = !!game.menu, lobby = !game.started;   // panel toko di kanan: HP mendatar (panel 48% lebar) menggeser mobil lebih jauh
+  shift.x = damp(shift.x, on && wide ? view.w * (view.short ? 0.22 : 0.15) : 0, 6, dt); shift.y = damp(shift.y, lobby ? view.h * 0.23 : on && !wide ? view.h * 0.2 : 0, 6, dt);   // lobi: mobil naik ke ruang kosong di atas panel garasi
   if (shift.x > 0.5 || shift.y > 0.5) { camera.setViewOffset(view.w, view.h, shift.x, shift.y, view.w, view.h); offsetOn = true; }
   else if (offsetOn) { camera.clearViewOffset(); offsetOn = false; }
 }
@@ -37,8 +37,8 @@ export function updateCamera(dt) {
   if (game.menu) { menuCamera(dt, cp); camera.updateProjectionMatrix(); return; }
   wasMenu = false;
   if (!game.started) { // orbit menu
-    orbit += dt * 0.12; tmpA.set(cp.x + Math.cos(orbit) * 9, cp.y + 2.6, cp.z + Math.sin(orbit) * 9);
-    camera.position.copy(tmpA); camera.lookAt(cp.x, cp.y + 0.6, cp.z); camera.fov = 52; camera.updateProjectionMatrix(); return;
+    orbit += dt * 0.22; tmpA.set(cp.x + Math.cos(orbit) * 13.5, cp.y + 3.2, cp.z + Math.sin(orbit) * 13.5);   // display mobil di lobi: berputar pelan
+    camera.position.copy(tmpA); camera.lookAt(cp.x, cp.y + 0.45, cp.z); camera.fov = 44; camera.updateProjectionMatrix(); return;
   }
   const fx = fwdW.x, fz = fwdW.z, fl = Math.hypot(fx, fz) || 1, hx = fx / fl, hz = fz / fl;
   if (game.camMode === 2) {

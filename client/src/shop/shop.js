@@ -3,6 +3,7 @@ import { game } from '../core/game.js';
 import { keys, typing } from '../input.js';
 import { chassis, car, state, setTune } from '../car/localCar.js';
 import { setCarParts } from '../car/parts.js';
+import { applyCarModel, preloadCarModels } from '../car/carModel.js';
 import { placeAt, updatePlaces } from '../world/places.js';
 import { coinSound } from '../audio.js';
 import { on, net, sendJson } from '../net/client.js';
@@ -10,6 +11,7 @@ import {
   SLOTS, SLOT_BY_ID, ITEM_BY_ID, itemsOf, createSave, sanitizeSave, buy, equip, owns,
   createEarner, earn, computeStats, estimateTopKmh, coinRate, START_COINS, isUnlocked, unlock,
 } from '../../../shared/shop.js';
+import { buyCar, selectCar, ownsCar } from '../../../shared/cars.js';
 
 /* ====================== simpanan (localStorage) ====================== */
 const KEY = 'kd-save-v1';
@@ -29,7 +31,11 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ====================== loadout -> mobil ====================== */
 let preview = null;   // { slot, id }: pratinjau part di toko (belum dibeli/dipasang)
 const loadout = () => (preview ? { ...save.equipped, [preview.slot]: preview.id } : save.equipped);
-function apply() { const l = loadout(); setCarParts(car, l); setTune(computeStats(l)); }
+function apply() {
+  applyCarModel(car, save.car).then((changed) => { if (changed) setCarParts(car, loadout()); });   // model baru: pasang ulang part di badan baru
+  const l = loadout(); setCarParts(car, l); setTune(computeStats(l, save.car));
+}
+preloadCarModels();
 apply();
 
 /* ====================== elemen UI ====================== */
@@ -99,7 +105,7 @@ function statRow(label, cur, pre, text, max) {
   return `<div class="row ${cls}"><span>${label}</span><div class="bar"><i style="width:${Math.min(100, (pre / max) * 100)}%"></i></div><b>${text}</b></div>`;
 }
 function renderStats() {
-  const a = computeStats(save.equipped), b = computeStats(loadout());
+  const a = computeStats(save.equipped, save.car), b = computeStats(loadout(), save.car);
   const top = (s) => estimateTopKmh(s);
   const chg = (x, y, f) => (x === y ? f(y) : `${f(x)} → ${f(y)}`);
   statsEl.innerHTML =
@@ -217,5 +223,17 @@ export function awardCoins(n) {
   if (!(n > 0)) return;
   save.coins += Math.floor(n); dirty = true; coinsChanged(true); coinSound(); persist();
 }
+
+/* ====================== garasi (dipakai lobi) ====================== */
+// show = pratinjau visual saja; buy/select mengubah simpanan. Stat mobil mengalir lewat computeStats(loadout, save.car).
+export const garage = {
+  get carId() { return save.car; },
+  get coins() { return save.coins; },
+  get equipped() { return save.equipped; },
+  owns: (id) => ownsCar(save, id),
+  show(id) { applyCarModel(car, id).then((changed) => { if (changed) setCarParts(car, loadout()); }); },
+  buy(id) { const r = buyCar(save, id); if (r.ok) { persist(); coinsChanged(true); coinSound(); } return r; },
+  select(id) { const r = selectCar(save, id); if (r.ok) { persist(); apply(); } return r; },
+};
 
 export const shop = { get save() { return save; }, open, close, tick: updateShop };
