@@ -12,6 +12,8 @@ const rosterChanged = () => listeners.forEach((fn) => fn());
 const toastFns = [];
 export const onToast = (fn) => toastFns.push(fn);
 const toast = (msg) => toastFns.forEach((fn) => fn(msg));
+export const refreshRoster = () => rosterChanged();
+export const say = toast;
 
 let spawned = false, profile = null;
 

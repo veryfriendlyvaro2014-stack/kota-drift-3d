@@ -73,6 +73,8 @@ export const GROUND_Y = -0.58;                                                  
 const MODELS = {
   coupe: { file: 'coupe.glb', len: 4.3, paint: ['White'], glass: ['Windows'], lamp: ['Headlights'], tail: ['TailLights'], tire: ['Black'] },
   muscle: { file: 'muscle.glb', len: 4.8, paint: ['Body'], glass: ['Windows.002'], lamp: ['Headlights', 'Long Headlights', 'Sidelights'], tail: ['Tailights.002', 'Brakelights'], tire: ['Tire 0', 'Tire 1'], rim: ['Middle'] },
+  // mobil polisi (bukan mobil pemain; dipakai sistem polisi): livery hitam-putih tetap, lampu sirene berkedip biru/merah
+  police: { file: 'police.glb', len: 4.5, fixed: { White: 0xf1f1f1, Black: 0x0c0d11 }, glass: ['Windows'], lamp: ['Headlights'], tail: ['TailLights'], tire: ['Black'], siren: { BlueLights: 'blue', WhiteLights: 'red' } },
   gtr: { file: 'gtr.glb', len: 4.6, paint: ['chasis', 'chasis_NONE'], glass: ['glass'], lamp: ['light'], tail: ['redlight'], tire: ['tire'], rim: ['rim'] },
 };
 const WHEEL_NAME = /wheel|circle/i;
@@ -88,6 +90,13 @@ function loadModel(id) {
 // unduh semua model di latar belakang saat game dimuat, supaya ganti mobil di lobi langsung tampil
 export const preloadCarModels = () => Promise.allSettled(Object.keys(MODELS).map(loadModel));
 
+// sirene polisi: biru/merah bergantian (t dalam detik)
+export function updateSiren(car, t) {
+  if (!car.siren) return;
+  const ph = Math.floor(t * 5) % 2;
+  car.siren[0].emissiveIntensity = ph ? 0.15 : 5; car.siren[1].emissiveIntensity = ph ? 5 : 0.15;
+}
+
 const quadKey = (front, left) => (front ? 0 : 2) + (left ? 0 : 1);   // sama dengan urutan roda vehicle: depan-kiri(+z), depan-kanan, belakang-kiri, belakang-kanan
 
 function makeMaterials(cfg, color) {
@@ -98,8 +107,17 @@ function makeMaterials(cfg, color) {
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x06090d, metalness: 0.9, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02 });
   const tire = new THREE.MeshStandardMaterial({ color: 0x0d0d0e, roughness: 0.85, metalness: 0 });
   const rim = new THREE.MeshStandardMaterial({ color: 0xcfd4dc, roughness: 0.2, metalness: 1 });
-  const other = new Map();
-  const pick = (m) => {
+  const other = new Map(), fixed = {}, siren = [];
+  for (const [name, hex] of Object.entries(cfg.fixed || {})) fixed[name] = new THREE.MeshPhysicalMaterial({ color: hex, metalness: 0.45, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04 });
+  const sirenMats = {};
+  for (const [name, kind] of Object.entries(cfg.siren || {})) {
+    sirenMats[name] = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: kind === 'blue' ? 0x2a5cff : 0xff2020, emissiveIntensity: 0.2 });
+    siren.push(sirenMats[name]);
+  }
+  const pick = (m, wheel = false) => {
+    if (sirenMats[m.name]) return sirenMats[m.name];
+    if (has(cfg.tire, m.name) && (wheel || !cfg.fixed)) return tire;   // 'Black' = ban di roda, tetapi = cat di badan polisi
+    if (fixed[m.name]) return fixed[m.name];
     if (has(cfg.paint, m.name)) return paint;
     if (has(cfg.tail, m.name)) return tail;
     if (has(cfg.lamp, m.name)) return lamp;
@@ -109,7 +127,7 @@ function makeMaterials(cfg, color) {
     if (!other.has(m)) other.set(m, new THREE.MeshStandardMaterial({ color: m.color, roughness: 0.45, metalness: 0.45 }));   // trim, interior, dll
     return other.get(m);
   };
-  return { paint, tail, pick };
+  return { paint, tail, pick, siren };
 }
 
 // Bangun visual dari model: skala + putar (depan -> -X), pisahkan 4 roda, taruh roda di aspal. null bila model tak sesuai.
@@ -152,7 +170,7 @@ function buildModelVisual(id, gltf, color) {
     const w = new THREE.Group();
     for (const { g, mat } of parts) {
       g.translate(-ctr.x, -ctr.y, -ctr.z);
-      const m = new THREE.Mesh(g, mats.pick(mat)); m.castShadow = true; w.add(m);
+      const m = new THREE.Mesh(g, mats.pick(mat, true)); m.castShadow = true; w.add(m);
     }
     wheels.push(w); centers.push(ctr); radii.push((bb.max.y - bb.min.y) / 2);
   }
@@ -171,7 +189,7 @@ function buildModelVisual(id, gltf, color) {
   const wheelOff = centers.map((v, i) => new THREE.Vector3(v.x + off.x - WHEEL_REST[i][0], v.y + off.y - WHEEL_REST[i][1], v.z + off.z - WHEEL_REST[i][2]));
   const halfLen = (all.max.x - all.min.x) / 2, halfW = (all.max.z - all.min.z) / 2;
   const refs = { stockTips: [], stockWing: [], stockFront: { visible: true }, stockRear: { visible: true } };
-  return { group, wheels, wheelOff, wheelR: R, refs, paint: mats.paint, tailMat: mats.tail, dims: { sx: halfLen / 2.1, sz: halfW / 0.95, halfLen }, halfW };
+  return { group, wheels, wheelOff, wheelR: R, refs, paint: mats.paint, tailMat: mats.tail, siren: mats.siren, dims: { sx: halfLen / 2.1, sz: halfW / 0.95, halfLen }, halfW };
 }
 
 function disposeObj(o) {
@@ -190,7 +208,7 @@ function swapVisual(car, v) {
   for (const w of car.wheels) { scene.remove(w); disposeObj(w); }
   car.body = v.group; car.mesh.add(v.group);
   car.wheels = v.wheels; for (const w of v.wheels) { w.visible = shown; scene.add(w); }
-  car.refs = v.refs; car.paint = v.paint; car.tailMat = v.tailMat;
+  car.refs = v.refs; car.paint = v.paint; car.tailMat = v.tailMat; car.siren = v.siren || null;
   car.wheelOff = v.wheelOff; car.wheelR = v.wheelR; car.dims = v.dims;
   car.tips = scaleTips(STOCK_TIPS, v.dims);
   const hw = (v.halfW ?? 0.95) / 0.95;
@@ -201,10 +219,10 @@ const STOCK_TIPS = [[2.2, -0.05, -0.5], [2.2, -0.05, 0.5]];
 export const scaleTips = (tips, d) => tips.map(([x, y, z]) => [x * d.sx, y, z * d.sz]);
 
 // Pasang mobil (id dari shared/cars.js) ke visual. Mengembalikan true bila visual berubah (caller perlu memasang ulang part).
-export async function applyCarModel(car, carId) {
-  const def = CAR_BY_ID[carId], id = def?.model;
+export async function applyCarModel(car, carId, modelKey = null) {
+  const def = modelKey ? null : CAR_BY_ID[carId], id = modelKey || def?.model;
   const tok = (car.tok = (car.tok || 0) + 1);
-  if (car.carId === (def ? def.id : DEFAULT_CAR) && car.built) return false;
+  if (car.carId === (modelKey || (def ? def.id : DEFAULT_CAR)) && car.built) return false;
   let v = null;
   if (id && MODELS[id]) {
     let gltf; try { gltf = await loadModel(id); } catch (e) { logWarn('car', 'model gagal dimuat', { data: { id, err: String(e?.message || e) } }); return false; }
@@ -216,12 +234,12 @@ export async function applyCarModel(car, carId) {
     v = { group: b.group, wheels: [0, 1, 2, 3].map(buildWheel), wheelOff: null, wheelR: 0.38, refs: b.refs, paint: b.paint, tailMat: b.tailMat, dims: PROC_DIMS };
   }
   swapVisual(car, v);
-  car.carId = def ? def.id : DEFAULT_CAR; car.built = true;
+  car.carId = modelKey || (def ? def.id : DEFAULT_CAR); car.built = true;
   return true;
 }
 
 // headlights=false untuk mobil remote: tiap SpotLight menambah biaya shader di semua material
-export function createCarVisual(color = DEFAULT_COLOR, { headlights = true, carId = DEFAULT_CAR } = {}) {
+export function createCarVisual(color = DEFAULT_COLOR, { headlights = true, carId = DEFAULT_CAR, modelKey = null } = {}) {
   const { group, tailMat, paint, refs } = buildCar(color);
   const mesh = new THREE.Group(); mesh.add(group); scene.add(mesh);
   const wheels = [0, 1, 2, 3].map(() => { const w = buildWheel(); scene.add(w); return w; });
@@ -232,7 +250,8 @@ export function createCarVisual(color = DEFAULT_COLOR, { headlights = true, carI
   }
   const car = { mesh, body: group, refs, tips: STOCK_TIPS, wheels, tailMat, paint, headLights, tailBase: tailBaseFor(timeOfDay.preset), wheelOff: null, wheelR: 0.38, dims: PROC_DIMS, carId: DEFAULT_CAR, built: true, tok: 0, disposed: false };
   cars.push(car);
-  if (carId !== DEFAULT_CAR) applyCarModel(car, carId);
+  if (modelKey) applyCarModel(car, carId, modelKey);
+  else if (carId !== DEFAULT_CAR) applyCarModel(car, carId);
   return car;
 }
 

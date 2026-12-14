@@ -1,4 +1,4 @@
-import { MSG, CAR_BYTES, PROP_BYTES, MAX_PROP_ID, readCar, readProp, encodeSnapshot } from '../../shared/protocol.js';
+import { MSG, CAR_BYTES, PROP_BYTES, MAX_PROP_ID, readCar, readProp, writeCar, encodeSnapshot } from '../../shared/protocol.js';
 import { RaceDirector } from './race.js';
 import { UnlockBook, AttemptLimiter } from './unlock.js';
 import {
@@ -7,6 +7,8 @@ import {
 } from '../../shared/constants.js';
 import { CAR_BY_ID, DEFAULT_CAR } from '../../shared/cars.js';
 import { createEarner, earn } from '../../shared/shop.js';
+import { PoliceDirector } from './police.js';
+import { POLICE, STATION, BRIDGE, inBounds, onIsland } from '../../shared/bridge.js';
 
 const MAX_CONNECTIONS = 40;          // termasuk yang masih di menu (belum hello)
 const MSG_PER_SEC = 120;             // di atas ini pesan dibuang
@@ -28,9 +30,10 @@ export function cleanName(name, id) {
 
 export class Room {
   // requireAuth: hello wajib membawa tiket (lihat auth/tickets.js); credit(userId, koin) -> Promise<saldo|null> menyimpan koin ke akun
-  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '', mono = now, tickets = null, requireAuth = false, credit = null } = {}) {
+  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '', mono = now, wall = Date.now, tickets = null, requireAuth = false, credit = null } = {}) {
     this.log = log;
-    this.mono = mono; this.tickets = tickets; this.requireAuth = requireAuth; this.credit = credit; this.lastFlush = 0;
+    this.police = new PoliceDirector(); this.policeAt = 0;
+    this.mono = mono; this.wall = wall; this.tickets = tickets; this.requireAuth = requireAuth; this.credit = credit; this.lastFlush = 0;
     this.unlockBook = unlock instanceof UnlockBook ? unlock : new UnlockBook(unlock);   // kode dari env UNLOCK_CODES (bukan dari repo)
     this.unlockLimit = new AttemptLimiter({ max: 10, windowMs: 10 * 60 * 1000 });        // cegah tebak kode: 10 percobaan / 10 menit / IP
     this.clock = clock;           // jam dinding (ms epoch); disuntikkan agar balapan bisa dites tanpa menunggu menit sungguhan
@@ -47,7 +50,7 @@ export class Room {
 
   connect(ws, ip = '?') {
     if (this.conns.size >= MAX_CONNECTIONS) { ws.close(1013, 'server sibuk'); return; }
-    const c = { ws, ip, player: null, lastMsg: Date.now(), win: Date.now(), n: 0 };
+    const c = { ws, ip, player: null, lastMsg: this.wall(), win: this.wall(), n: 0 };
     this.conns.add(c);
     this.send(c, this.info());
     ws.on('message', (data, isBinary) => this.onMessage(c, data, isBinary));
@@ -74,7 +77,7 @@ export class Room {
 
   /* ---------- terima ---------- */
   onMessage(c, data, isBinary) {
-    const t = Date.now();
+    const t = this.wall();
     c.lastMsg = t;
     if (t - c.win >= 1000) { c.win = t; c.n = 0; }
     if (++c.n > KICK_MSG_PER_SEC) return this.kick(c, 'spam');
@@ -114,20 +117,20 @@ export class Room {
     const src = acct || m;   // akun: nama/warna/mobil dari server (tidak bisa dipalsukan klien); legacy: dari pesan hello
     const color = Number.isInteger(src.color) && src.color >= 0 && src.color < CAR_COLORS.length ? src.color : slot % CAR_COLORS.length;
     const car = typeof src.car === 'string' && CAR_BY_ID[src.car] ? src.car : DEFAULT_CAR;   // id tak dikenal -> mobil awal (kosmetik saja)
-    const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
+    const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, kmh: 0, vx: 0, vz: 0, arrest: null, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
     const others = [...this.players.values()].map(publicInfo);
     c.player = p; this.players.set(id, p);
-    this.send(c, { t: 'welcome', id, slot, s: now(), players: others, props: this.propsSnapshot(), rn: this.race.msToNext(this.clock()) });
+    this.send(c, { t: 'welcome', id, slot, s: now(), players: others, props: this.propsSnapshot(), rn: this.race.msToNext(this.clock()), police: this.police.publicState() });
     this.broadcast({ t: 'join', p: publicInfo(p) }, p);
     this.broadcastLobby();
     this.log(`join #${id} "${p.name}" slot ${slot} dari ${c.ip} (${this.players.size}/${MAX_PLAYERS})`);
   }
 
   allocId() {
-    // id 1..255 berputar supaya id pemain yang baru keluar tidak langsung dipakai ulang
-    for (let i = 0; i < 255; i++) {
+    // id 1..199 berputar supaya id pemain yang baru keluar tidak langsung dipakai ulang
+    for (let i = 0; i < 199; i++) {
       const id = this.nextId;
-      this.nextId = this.nextId >= 255 ? 1 : this.nextId + 1;
+      this.nextId = this.nextId >= 199 ? 1 : this.nextId + 1;   // 200+ dicadangkan (polisi 250-253)
       if (!this.players.has(id)) return id;
     }
     throw new Error('id habis');
@@ -139,6 +142,7 @@ export class Room {
     if (!p) return;
     c.player = null;
     this.flushEarnings(p);
+    this.police.forget(p.id);
     this.players.delete(p.id);
     this.race.leave(p.id, this.clock());
     const ids = [];
@@ -160,7 +164,8 @@ export class Room {
     const s = readCar(dv, 1), t = this.mono();
     // teleport sah hanya bila server baru saja memerintahkannya (balapan) DAN client menandai reset;
     // flag reset saja tidak cukup, jadi tidak bisa dipakai melompat ke garis finish
-    const tele = !!(s.reset && p.tp && t < p.tp);
+    const fell = !!(s.reset && p.last && p.last.y < -11);   // jatuh ke laut: respawn boleh melompat (klien mengatur ulang ke kota)
+    const tele = !!(s.reset && p.tp && t < p.tp) || fell;
     if (!this.validCar(p, s, t, tele)) {
       if (++p.bad > KICK_BAD_UPDATES) this.kick(p.conn, 'posisi tidak valid');
       return;
@@ -169,22 +174,23 @@ export class Room {
     p.bad = 0;
     p.bytes = new Uint8Array(data.subarray(1, 1 + CAR_BYTES));
     p.t = t; p.last = { x: s.x, y: s.y, z: s.z }; p.lastAt = t; p.lastV = Math.hypot(s.vx, s.vy, s.vz);
-    this.trackEarn(p, s, t);
+    this.trackMotion(p, s, t);
     this.runRace(this.race.position(p.id, s.x, s.z, this.clock()));
   }
 
-  /* ---------- koin dari ngebut (dihitung SERVER dari perpindahan nyata, bukan dari kecepatan yang diklaim klien) ---------- */
-  // Jendela >= 0,5 dtk: jarak garis lurus / waktu = kecepatan (rata-rata, tahan jitter jaringan). Jeda > 1,5 dtk tidak dihitung.
-  trackEarn(p, s, t) {
-    if (!p.userId || !this.credit) return;
+  /* ---------- kecepatan terukur server (koin ngebut & pengejaran polisi) ---------- */
+  // Dihitung SERVER dari perpindahan nyata, bukan dari kecepatan yang diklaim klien. Jendela >= 0,5 dtk: jarak garis lurus / waktu
+  // (tahan jitter jaringan). Jeda > 1,5 dtk tidak dihitung. p.kmh/p.vx/p.vz dipakai polisi; koin hanya untuk pemain berakun.
+  trackMotion(p, s, t) {
     if (!p.eA) { p.eA = t; p.eX = s.x; p.eZ = s.z; return; }
     const dt = (t - p.eA) / 1000;
     if (dt < 0.5) return;
-    const dist = Math.hypot(s.x - p.eX, s.z - p.eZ);
+    const dx = s.x - p.eX, dz = s.z - p.eZ, dist = Math.hypot(dx, dz);
     p.eA = t; p.eX = s.x; p.eZ = s.z;
-    if (dt > 1.5) return;
-    const kmh = (dist / dt) * 3.6;
-    for (let left = dt; left > 1e-9; left -= 0.25) p.pending += earn(p.earner, p.wallet, Math.min(0.25, left), kmh);   // earn() membatasi dt 0,25 dtk per panggilan (dibuat untuk frame)
+    if (dt > 1.5) { p.kmh = 0; return; }
+    p.kmh = (dist / dt) * 3.6; p.vx = dx / dt; p.vz = dz / dt;
+    if (!p.userId || !this.credit || p.arrest) return;
+    for (let left = dt; left > 1e-9; left -= 0.25) p.pending += earn(p.earner, p.wallet, Math.min(0.25, left), p.kmh);   // earn() membatasi dt 0,25 dtk per panggilan (dibuat untuk frame)
   }
 
   // kirim koin tertunda ke DB (tiap ~5 dtk, dan saat pemain keluar) lalu beri tahu klien saldo barunya
@@ -201,7 +207,7 @@ export class Room {
 
   validCar(p, s, t, tele = false) {
     if (!finite(s.x, s.y, s.z, s.vx, s.vy, s.vz)) return false;
-    if (Math.abs(s.x) > CITY_LIMIT || Math.abs(s.z) > CITY_LIMIT || s.y < -20 || s.y > 300) return false;
+    if (!inBounds(s.x, s.z) || s.y < -20 || s.y > 300) return false;   // kota + jembatan + pulau polisi
     if (Math.hypot(s.vx, s.vy, s.vz) > MAX_SPEED) return false;
     if (p.last && !tele) {
       // teleport: jarak antar update tidak boleh melebihi kecepatan maksimum (+ kelonggaran reset).
@@ -296,7 +302,7 @@ export class Room {
       const targets = ev.ids ? ev.ids.map((id) => this.players.get(id)).filter(Boolean) : [...this.players.values()];
       const s = JSON.stringify(ev.msg);
       for (const p of targets) {
-        if (ev.tp) p.tp = now() + TP_WINDOW_MS;
+        if (ev.tp) p.tp = this.mono() + TP_WINDOW_MS;
         if (p.conn.ws.readyState === 1) p.conn.ws.send(s);
       }
       if (ev.msg.e === 'result' && this.credit && Array.isArray(ev.msg.ranking)) {   // hadiah balapan dikredit server (bukan klien)
@@ -308,11 +314,14 @@ export class Room {
 
   tick() {
     this.runRace(this.race.update(this.clock(), this.players));
+    this.tickPolice();
     const mt = this.mono();
     if (this.credit && mt - this.lastFlush >= 5000) { this.lastFlush = mt; for (const p of this.players.values()) this.flushEarnings(p); }
     if (!this.players.size) { this.dirtyProps.clear(); return; }
     const cars = [], props = [];
     for (const p of this.players.values()) if (p.bytes) cars.push({ id: p.id, t: p.t, bytes: p.bytes });
+    const pt = this.mono(), pdv = new DataView(new ArrayBuffer(CAR_BYTES)), ps = {};
+    for (const c of this.police.active()) { this.police.carState(c, ps); writeCar(pdv, 0, ps); cars.push({ id: c.id, t: pt, bytes: new Uint8Array(pdv.buffer.slice(0)) }); }   // polisi ikut snapshot seperti pemain (id 250-253)
     for (const id of this.dirtyProps) { const pr = this.props.get(id); if (pr && pr.bytes) props.push({ t: pr.t, bytes: pr.bytes }); }
     this.dirtyProps.clear();
     if (!cars.length && !props.length) return;
@@ -323,8 +332,47 @@ export class Room {
     }
   }
 
+  /* ---------- polisi ---------- */
+  racing(p) { return (this.race.phase === 'countdown' || this.race.phase === 'race') && this.race.racers.has(p.id); }
+
+  tickPolice() {
+    const t = this.mono(), dt = this.policeAt ? Math.min(0.2, (t - this.policeAt) / 1000) : 0.05;
+    this.policeAt = t;
+    // pelepasan setelah sinematik penangkapan selesai
+    for (const p of this.players.values()) if (p.arrest && t >= p.arrest.until) this.releaseArrested(p);
+    const view = new Map();
+    for (const p of this.players.values()) {
+      if (!p.last) continue;
+      // boleh dikejar: di kota atau jembatan (pulau polisi = wilayah aman), tidak balapan, tidak sedang ditahan
+      const ok = !p.arrest && !this.racing(p) && !onIsland(p.last.x, p.last.z) && p.last.x < BRIDGE.X1 - 10 && p.last.y > -5;
+      view.set(p.id, { id: p.id, name: p.name, x: p.last.x, z: p.last.z, kmh: p.kmh, vx: p.vx, vz: p.vz, ok });
+    }
+    for (const ev of this.police.update(dt, view)) {
+      if (ev.e === 'arrest') this.arrest(ev);
+      else if (ev.e === 'state') this.broadcast({ t: 'police', ...ev });
+      else if (ev.e === 'chase' || ev.e === 'escape') { this.broadcast({ t: 'police', ...ev }); this.log(`polisi: ${ev.e} ${ev.name} (#${ev.id})`); }
+    }
+  }
+
+  arrest(ev) {
+    const p = this.players.get(ev.id);
+    if (!p) return;
+    p.arrest = { until: this.mono() + POLICE.ARREST_MS };
+    this.flushEarnings(p);
+    this.broadcast({ t: 'police', e: 'arrest', id: p.id, name: p.name }, p);
+    this.send(p.conn, { t: 'police', e: 'busted', ms: POLICE.ARREST_MS });
+    this.log(`polisi: ${p.name} ditangkap`);
+  }
+
+  // setelah sinematik: pemain dipindah ke depan Pos Polisi (server memberi izin teleport satu kali)
+  releaseArrested(p) {
+    p.arrest = null; p.tp = this.mono() + TP_WINDOW_MS; p.eA = 0; p.kmh = 0;
+    const r = STATION.RELEASE;
+    this.send(p.conn, { t: 'police', e: 'release', x: r.x, z: r.z, yaw: r.yaw });
+  }
+
   housekeeping() {
-    const t = Date.now();
+    const t = this.wall();
     for (const c of this.conns) if (t - c.lastMsg > IDLE_KICK_MS) { this.log(`timeout ${c.player ? c.player.name : c.ip}`); c.ws.terminate(); }
     if (this.players.size) this.broadcast({ t: 'pings', p: [...this.players.values()].map((p) => [p.id, p.rtt]), rn: this.race.msToNext(this.clock()) });
   }

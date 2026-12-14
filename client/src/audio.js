@@ -49,3 +49,17 @@ export function impactSound(v) {
   g.gain.setValueAtTime(clamp(v / 18, 0.1, 1) * 0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
   s.connect(f); f.connect(g); g.connect(audio.master); s.start(t, Math.random(), 0.5);
 }
+
+// sirene polisi: dua nada bergantian ("wail"), keras menurut kedekatan polisi (0..1)
+let siren = null;
+export function sirenLevel(v) {
+  if (!audio) return;
+  if (!siren) {
+    const c = audio.ctx, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
+    o.type = 'square'; f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 0.7; g.gain.value = 0;
+    o.connect(f); f.connect(g); g.connect(audio.master); o.start(); siren = { o, g };
+  }
+  const t = audio.ctx.currentTime, ph = Math.floor(t * 2.2) % 2;
+  siren.o.frequency.setTargetAtTime(ph ? 960 : 700, t, 0.03);
+  siren.g.gain.setTargetAtTime(clamp(v, 0, 1) * 0.07, t, 0.15);
+}

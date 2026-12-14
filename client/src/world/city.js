@@ -6,6 +6,7 @@ import { staticBox } from './physics.js';
 import { asphaltTex, concreteTex, grassTex, radialTex, facade, PALS, roofMat } from './textures.js';
 import { E, P, RW, SLAB, WALL, HALF_BLOCKS, CORE_HALF, ROAD_CENTERS } from './layout.js';
 import { onPreset } from './sky.js';
+import { BRIDGE } from '../../../shared/bridge.js';
 import { buildPlace } from './places.js';
 
 export const worldGroup = new THREE.Group(); scene.add(worldGroup);
@@ -15,7 +16,7 @@ const lamps = { bulbMat: null, poolMat: null };
 
 // tanah luar
 {
-  const size = Math.max(3000, WALL * 6);
+  const size = (WALL + 40) * 2;   // hanya sampai tepi kota: di luarnya laut (lihat harbor.js)
   const g = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: grassTex([size / 7.9, size / 7.9]), roughness: 1 }));
   g.position.y = -0.03; g.receiveShadow = true; worldGroup.add(g);
 }
@@ -167,16 +168,14 @@ flushBuildings();
   }
 }
 
-// hutan di luar tembok
-const FOREST_N = Math.round(520 * ((WALL + 258) ** 2 - (WALL + 23) ** 2) / (520 ** 2 - 285 ** 2));   // kerapatan sama dengan peta lama
-for (let i = 0; i < FOREST_N; i++) {
-  const a = rnd() * Math.PI * 2, r = rr(WALL + 23, WALL + 258);
-  treePos.push([Math.cos(a) * r, Math.sin(a) * r, false]);
-}
+// (di luar tembok kini laut; hutan dihapus)
 // tembok batas
 {
   const L = WALL, wallMat = new THREE.MeshStandardMaterial({ color: 0x5b5e63, roughness: 0.9 });
-  for (const [x, z, sx, sz] of [[0, L, L, 1], [0, -L, L, 1], [L, 0, 1, L], [-L, 0, 1, L]]) {
+  // tembok timur punya celah gerbang selebar 2 x GATE_HALF di sumbu jembatan
+  const gz0 = BRIDGE.Z - BRIDGE.GATE_HALF, gz1 = BRIDGE.Z + BRIDGE.GATE_HALF;
+  const east = [[L, (-L + gz0) / 2, 1, (gz0 + L) / 2], [L, (gz1 + L) / 2, 1, (L - gz1) / 2]];
+  for (const [x, z, sx, sz] of [[0, L, L, 1], [0, -L, L, 1], ...east, [-L, 0, 1, L]]) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(sx * 2, 6, sz * 2), wallMat); m.position.set(x, 3, z); m.castShadow = m.receiveShadow = true; worldGroup.add(m);
     staticBox(x, 3, z, sx, 3, sz, undefined, true);   // tembok sangat panjang: selalu aktif (tidak bisa di-stream)
   }
@@ -185,7 +184,7 @@ for (let i = 0; i < FOREST_N; i++) {
 {
   const hm = new THREE.MeshStandardMaterial({ color: 0x3b4d3c, roughness: 1, flatShading: true });
   for (let i = 0; i < 34; i++) {
-    const a = (i / 34) * Math.PI * 2 + rnd() * 0.2, r = rr(WALL + 518, WALL + 718), s = rr(160, 330);
+    const a = (i / 34) * Math.PI * 2 + rnd() * 0.2, r = rr(WALL + 1500, WALL + 2100), s = rr(220, 460);   // jauh di seberang laut
     const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 1), hm);
     m.scale.y = rr(0.35, 0.7); m.position.set(Math.cos(a) * r, -s * 0.18, Math.sin(a) * r); m.rotation.y = rnd() * 6; worldGroup.add(m);
   }
