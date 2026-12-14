@@ -89,7 +89,26 @@
   #help{left:20px;top:20px;padding:10px 14px;font-size:12.5px;line-height:1.7}
   #help b{display:inline-block;min-width:54px;color:#ffd23d}
   #top{right:20px;top:20px;padding:8px 14px;font-size:13px;text-align:right}
-  #start{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:rgba(3,5,9,.55);backdrop-filter:blur(3px);text-align:center;padding:0 16px}
+  #start{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:10px;background:linear-gradient(rgba(3,5,9,.78),rgba(3,5,9,0) 30%,rgba(3,5,9,0) 46%,rgba(3,5,9,.9) 78%);text-align:center;padding:max(16px,2vh) 16px max(14px,2vh);overflow:hidden}
+  #start .top,#start .bottom{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
+  #start .bottom{gap:10px}
+  #garage{display:flex;align-items:center;gap:10px;width:min(520px,100%);padding:10px 12px;border-radius:16px;background:rgba(12,16,24,.62);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(8px)}
+  #garage .nav{flex:none;width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;font-size:16px;cursor:pointer;touch-action:manipulation}
+  #garage .nav:hover{background:rgba(255,255,255,.2)}
+  #car-info{flex:1;min-width:0;text-align:left}
+  #car-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  #car-name{font-size:18px;font-weight:800;white-space:nowrap}
+  #car-count{font-size:11px;opacity:.55}
+  #car-desc{font-size:12px;opacity:.7;margin:1px 0 6px;line-height:1.35}
+  #car-bars{display:grid;grid-template-columns:auto 1fr auto;gap:3px 8px;align-items:center;font-size:11px}
+  #car-bars .bar{height:6px;border-radius:3px;background:rgba(255,255,255,.14);overflow:hidden} #car-bars .bar i{display:block;height:100%;background:linear-gradient(90deg,#ffd23d,#ff4d3d);transition:width .3s}
+  #car-bars b{font-variant-numeric:tabular-nums;min-width:62px;text-align:right}
+  #car-act{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+  #lobby-coins{font-size:13px;opacity:.9} #lobby-coins b{color:#ffd23d;font-variant-numeric:tabular-nums}
+  #car-btn{cursor:pointer;border:0;border-radius:9px;padding:8px 16px;font-size:13px;font-weight:800;color:#111;background:#ffd23d} #car-btn:disabled{opacity:.55;cursor:default;background:#8a8f99}
+  #car-btn.use{background:#3ddc84}
+  #car-msg{font-size:11.5px;color:#ff9a4a;min-height:14px}
+  #credit{font-size:10.5px!important;opacity:.45!important;max-width:560px!important;line-height:1.4!important}
   #start h1{font-size:clamp(30px,calc(var(--W)*.07),72px);font-weight:900;letter-spacing:-2px;text-shadow:0 4px 30px rgba(0,0,0,.6)}
   #start h1 span{color:var(--acc)}
   #start p{opacity:.8;max-width:520px;line-height:1.6}
@@ -108,10 +127,12 @@
   #players li.me span{font-weight:700}
   #toasts{position:fixed;left:50%;top:20px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;z-index:4}
   #toasts div{padding:6px 14px;font-size:13px;position:static;transition:opacity .4s}
-  #profile{display:flex;flex-direction:column;gap:12px;align-items:center;width:min(400px,100%)}
-  #name{width:100%;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(12,16,24,.6);color:var(--fg);font-size:16px;text-align:center;user-select:text;-webkit-user-select:text;touch-action:manipulation}
+  #profile{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;width:min(520px,100%)}
+  #profile #net{flex-basis:100%;justify-content:center}
+  .lobby #help,.lobby #top,.lobby #players,.lobby #mapw,.lobby #speedo,.lobby #touch,.lobby #toasts{display:none!important}
+  #name{flex:1 1 190px;min-width:0;padding:10px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(12,16,24,.6);color:var(--fg);font-size:16px;text-align:center;user-select:text;-webkit-user-select:text;touch-action:manipulation}
   #name:focus{outline:2px solid var(--acc);outline-offset:1px}
-  #colors{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  #colors{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;flex:0 1 auto}
   #colors button{width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.25);cursor:pointer;padding:0}
   #colors button[aria-pressed="true"]{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.25)}
   #net{font-size:13px;opacity:.85;display:flex;align-items:center;gap:8px}
@@ -139,7 +160,9 @@
   .short #raceResult li{padding:3px 8px;font-size:12px} .short #raceResult p{font-size:11px;margin-top:6px}
   .short #placePrompt{bottom:78px;padding:6px 12px;font-size:12px}
   .short #touch{padding:0 10px 10px} .short #touch div{gap:8px} .short #touch button{width:58px;height:58px;font-size:20px}
-  .short #start{gap:8px} .short #start h1{font-size:28px;letter-spacing:-1px} .short #start>p{display:none} .short #profile{gap:7px}
+  .short #start{gap:4px;padding:6px 12px} .short #start h1{font-size:24px;letter-spacing:-1px} .short #start p{display:none} .short #profile{gap:5px;flex-direction:row;flex-wrap:wrap;justify-content:center;width:100%}
+  .short #start .top{gap:0} .short #start .bottom{gap:6px} .short #garage{padding:6px 10px;gap:8px;width:min(560px,100%)} .short #garage .nav{width:32px;height:32px} .short #car-name{font-size:15px} .short #car-desc{display:none} .short #car-act{margin-top:4px} .short #car-btn{padding:6px 12px;font-size:12px} .short #car-msg{min-height:0}
+  .short #profile #name{width:150px}
   .short #name{padding:8px 10px;font-size:14px} .short #colors{gap:6px} .short #colors button{width:24px;height:24px}
   .short #go{padding:10px 30px;font-size:16px} .short #net{font-size:11px}
   .short #shopui{left:auto;right:6px;top:6px;bottom:6px;width:min(48%,340px);height:auto}
@@ -198,8 +221,24 @@
 </div>
 
 <div id="start">
-  <h1>KOTA <span>DRIFT</span></h1>
-  <p>Jelajahi kota 3D dengan mobil sport. Fisika suspensi nyata, drift, ramp loncat, tumpukan peti &amp; drum yang bisa ditabrak, pagi-siang-malam yang berganti otomatis.</p>
+  <div class="top">
+    <h1>KOTA <span>DRIFT</span></h1>
+  </div>
+  <div class="bottom">
+  <div id="garage">
+    <button type="button" class="nav" id="car-prev" aria-label="Mobil sebelumnya">◀</button>
+    <div id="car-info">
+      <div id="car-head"><span id="car-name">Kota GT</span><span id="car-count"></span></div>
+      <div id="car-desc"></div>
+      <div id="car-bars">
+        <span>Kecepatan</span><div class="bar"><i id="bar-speed"></i></div><b id="val-speed"></b>
+        <span>Akurasi</span><div class="bar"><i id="bar-acc"></i></div><b id="val-acc"></b>
+      </div>
+      <div id="car-act"><span id="lobby-coins">🪙 <b id="lobbyCoins">0</b></span><button type="button" id="car-btn">PAKAI</button></div>
+      <div id="car-msg" role="status"></div>
+    </div>
+    <button type="button" class="nav" id="car-next" aria-label="Mobil berikutnya">▶</button>
+  </div>
   <div id="profile">
     <input id="name" maxlength="16" placeholder="Nama kamu" autocomplete="nickname" aria-label="Nama pemain">
     <div id="colors" role="group" aria-label="Warna mobil"></div>
@@ -207,6 +246,8 @@
   </div>
   <button id="go" disabled>Memuat dunia...</button>
   <p style="font-size:13px;opacity:.55">Pakai keyboard. Di HP muncul tombol layar.</p>
+  <p id="credit">Model mobil dari poly.pizza: Sports Car oleh Quaternius (CC0) · 2015 Dodge Challenger oleh Grzybek (CC BY 3.0) · Nissan GTR oleh David Sirera (CC BY 3.0)</p>
+  </div>
 </div>
 <script type="module" src="/src/main.js"></script>
 </body>

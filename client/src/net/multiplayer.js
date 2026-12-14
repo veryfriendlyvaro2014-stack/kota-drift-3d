@@ -18,7 +18,7 @@ let spawned = false, profile = null;
 function addRemote(p) {
   if (remotes.has(p.id)) return;
   remotes.set(p.id, new RemoteCar(p));
-  roster.set(p.id, { id: p.id, name: p.name, color: p.color, ping: 0, me: false });
+  roster.set(p.id, { id: p.id, name: p.name, color: p.color, car: p.car, ping: 0, me: false });
 }
 
 function removeRemote(id) {

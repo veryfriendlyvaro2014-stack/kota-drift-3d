@@ -1,0 +1,5 @@
+Model 3D mobil di folder ini (gratis, dari poly.pizza):
+- coupe.glb  : "Sports Car" oleh Quaternius - CC0 (domain publik)  https://poly.pizza/m/1mkmFkAz5v
+- muscle.glb : "2015 Dodge Challenger" oleh Grzybek - CC BY 3.0   https://poly.pizza/m/1jB8I4t5w4   https://creativecommons.org/licenses/by/3.0/
+- gtr.glb    : "Nissan GTR" oleh David Sirera - CC BY 3.0        https://poly.pizza/m/a_HKCtYAv2W   https://creativecommons.org/licenses/by/3.0/
+Model diubah ukuran/orientasinya dan rodanya dipisah saat dimuat di game.
