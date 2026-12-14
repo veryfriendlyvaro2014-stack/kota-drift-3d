@@ -61,13 +61,13 @@ jobs:
           name: client-dist
           path: dist
 
-      # game server hanya butuh `ws` (pure JS): pasang dependensi produksi saja
+      # game server butuh `ws` dan `pg` (semuanya pure JS, ~1 MB): pasang dependensi produksi saja
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci --omit=dev --workspace=server
-      - run: test -f node_modules/ws/package.json
+      - run: test -f node_modules/ws/package.json && test -f node_modules/pg/package.json
 
       - name: Siapkan SSH
         env:
@@ -91,7 +91,7 @@ jobs:
           changes=$( {
             rsync -az --delete --exclude '*.test.js' --exclude scripts --itemize-changes server/ target:/opt/web/app/server/
             rsync -az --delete --exclude '*.test.js' --itemize-changes shared/ target:/opt/web/app/shared/
-            rsync -az --delete --itemize-changes node_modules/ws/ target:/opt/web/app/node_modules/ws/
+            rsync -az --delete --exclude '@kota-drift' --exclude '.bin' --exclude '.package-lock.json' --itemize-changes node_modules/ target:/opt/web/app/node_modules/
           } )
           if [ -n "$changes" ]; then
             echo "$changes" | head -20
@@ -115,7 +115,11 @@ jobs:
             curl -fsS --retry 3 -o /dev/null "http://$DEPLOY_HOST$asset"
           done
           # game server: health lewat nginx + handshake WebSocket (harus 101 Switching Protocols)
-          curl -fsS --retry 8 --retry-delay 2 "http://$DEPLOY_HOST/ws/health" | grep -q '"ok":true'
+          health=$(curl -fsS --retry 8 --retry-delay 2 "http://$DEPLOY_HOST/ws/health")
+          echo "health: $health"
+          echo "$health" | grep -q '"ok":true'
+          # database: hanya diperingatkan (multiplayer tidak bergantung padanya), tapi harus terlihat di log deploy
+          echo "$health" | grep -q '"db":"ok"' || echo "::warning::database belum 'ok' (lihat /ws/health)"
           code=$( { curl -s -m 4 -o /dev/null -D - -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: x3JJHMbDL1EzLkh9GBhXDw==' "http://$DEPLOY_HOST/ws" || true; } | head -1 )
           echo "handshake: $code"
           echo "$code" | grep -q 101

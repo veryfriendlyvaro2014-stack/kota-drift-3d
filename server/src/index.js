@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import { Room } from './room.js';
+import { createDb } from './db.js';
 import { MAX_PLAYERS, PROTOCOL_VERSION } from '../../shared/constants.js';
 
 const PORT = Number(process.env.PORT) || 3001;
@@ -15,10 +16,14 @@ process.on('unhandledRejection', fatal('unhandledRejection'));
 const room = new Room({ log, unlock: process.env.UNLOCK_CODES });
 log(`kode akses terpasang: ${room.unlockBook.size}`);   // jumlahnya saja; isi kode tidak dicatat
 
+// database akun (opsional; lihat db.js). Mati/tidak ada -> multiplayer tetap berjalan.
+const db = createDb({ url: process.env.DATABASE_URL, dir: new URL('../migrations/', import.meta.url), log });
+db.start();
+
 const server = http.createServer((req, res) => {
   if (req.url === '/health' || req.url === '/ws/health') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ ok: true, players: room.players.size, max: MAX_PLAYERS, protocol: PROTOCOL_VERSION }));
+    res.end(JSON.stringify({ ok: true, players: room.players.size, max: MAX_PLAYERS, protocol: PROTOCOL_VERSION, db: db.status }));
     return;
   }
   res.writeHead(404).end();
@@ -35,7 +40,7 @@ server.listen(PORT, HOST, () => log(`Kota Drift server: ws://${HOST || 'localhos
 
 function shutdown() {
   log('mematikan server...');
-  room.close();
+  room.close(); db.close();
   for (const ws of wss.clients) ws.close(1001, 'server restart');
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1500).unref();
