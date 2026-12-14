@@ -42,7 +42,10 @@ jobs:
         run: npm run build
       - name: Validasi nginx.conf (nginx -t)
         run: |
-          docker run --rm -v "$PWD/nginx.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine nginx -t
+          # nginx.conf memuat sertifikat TLS (/etc/nginx/certs); di CI cukup sertifikat sementara agar sintaks bisa dites
+          mkdir -p "$RUNNER_TEMP/certs"
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -keyout "$RUNNER_TEMP/certs/origin.key" -out "$RUNNER_TEMP/certs/origin.crt" -subj "/CN=ci" 2>/dev/null
+          docker run --rm -v "$PWD/nginx.conf:/etc/nginx/conf.d/default.conf:ro" -v "$RUNNER_TEMP/certs:/etc/nginx/certs:ro" nginx:alpine nginx -t
       - name: Cek hasil build
         run: |
           test -f client/dist/index.html && test -f nginx.conf
@@ -128,6 +131,8 @@ jobs:
           health=$(curl -fsS --retry 8 --retry-delay 2 "http://$DEPLOY_HOST/ws/health")
           echo "health: $health"
           echo "$health" | grep -q '"ok":true'
+          # TLS di origin (untuk Cloudflare mode Full): sertifikat self-signed, jadi -k
+          curl -fsSk --retry 5 --retry-delay 2 "https://$DEPLOY_HOST/ws/health" | grep -q '"ok":true'
           # Express hidup: /api/me tanpa sesi harus 401 berbentuk JSON (bukan 404/502 dari nginx)
           me=$(curl -s -o /dev/null -w '%{http_code}' "http://$DEPLOY_HOST/api/me")
           echo "api/me: $me"; test "$me" = 401

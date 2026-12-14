@@ -205,3 +205,19 @@ Sebelum masuk game, lobi menampilkan mobil 3D yang berputar pelan. Panah ◀ ▶
 - *Nissan GTR* oleh David Sirera, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): https://poly.pizza/m/a_HKCtYAv2W
 
 Kredit juga tampil di lobi dan di `client/public/models/CREDITS.txt`.
+
+## Akun, database & ekonomi di server
+
+Pemain wajib punya akun (email + password). Koin, mobil, part, dan warna tersimpan di Postgres sehingga tidak hilang walau ganti perangkat/browser.
+
+- **Alur layar**: sinematik pembuka (bisa dilewati) → masuk/daftar (mobil Muscle R berputar di sebelah panel) → lobi garasi → game.
+- **API** (`server/src/api.js`, `economy.js`, Express 5): `POST /api/register|login|logout|verify-email|resend-verification|forgot|reset|password`, `GET /api/me`, `PATCH /api/account|profile`, `POST /api/shop/buy|equip|unlock`, `/api/cars/buy|select`, `/api/import`, `/api/ws-ticket`.
+- **Keamanan**: password di-hash scrypt; token sesi/email disimpan sebagai hash SHA-256; cookie `kd_session` httpOnly + SameSite=Lax (+Secure di belakang HTTPS); pembatas laju (daftar/login/email/kode akses); cek `Origin` untuk POST; login & lupa-password tidak membocorkan apakah email terdaftar; reset password mencabut semua sesi.
+- **Ekonomi di server**: aturan beli/pasang memakai `shared/shop.js` & `shared/cars.js` yang sama dengan klien, dijalankan di transaksi Postgres (`FOR UPDATE`). **Koin ngebut dihitung server dari perpindahan nyata mobil** (bukan kecepatan yang diklaim klien) dan hadiah balapan dikredit server. WebSocket memakai tiket sekali pakai (`/api/ws-ticket`); nama/warna/mobil diambil dari akun.
+- **Data lama** (`localStorage`) bisa diimpor sekali per akun; disanitasi, kode akses tidak ikut, koin dibatasi 100.000.
+- **Konfigurasi server** (env container `game`, lihat `deploy/README.md`): `DATABASE_URL`, `REQUIRE_AUTH=1`, `REQUIRE_VERIFIED=1` (opsional), `PUBLIC_URL`, `SMTP_URL` + `MAIL_FROM` (email), `UNLOCK_CODES`.
+- **Tes**: `npm test`. Tes integrasi (`api.test.js`, `economy.test.js`) butuh Postgres lewat `TEST_DATABASE_URL` (CI menyediakannya); tanpa itu dilewati.
+- **Dev lokal**: jalankan Postgres, set `DATABASE_URL`, lalu `npm run dev`. Tanpa database, klien jatuh ke mode lama (tanpa akun) selama server tidak memakai `REQUIRE_AUTH`. `npm run bots` memakai hello lama, jadi butuh server tanpa `REQUIRE_AUTH`.
+
+### Kredit
+Mobil di sinematik/layar masuk: *2015 Dodge Challenger* oleh Grzybek ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), https://poly.pizza/m/1jB8I4t5w4.
