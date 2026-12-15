@@ -95,7 +95,7 @@ function onJson(m) {
       gotPong = true;
       return;
     }
-    case 'join': case 'leave': case 'own': case 'pings': case 'race': case 'unlock': case 'coins': case 'police':
+    case 'join': case 'leave': case 'own': case 'pings': case 'race': case 'unlock': case 'coins': case 'police': case 'admin':
       emit(m.t, m);
   }
 }

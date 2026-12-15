@@ -1,6 +1,6 @@
 import { MSG, CAR_BYTES, PROP_BYTES, MAX_PROP_ID, readCar, readProp, writeCar, encodeSnapshot } from '../../shared/protocol.js';
 import { RaceDirector } from './race.js';
-import { UnlockBook, AttemptLimiter } from './unlock.js';
+import { UnlockBook, AttemptLimiter, AdminKey } from './unlock.js';
 import {
   PROTOCOL_VERSION, MAX_PLAYERS, TICK_HZ, PING_INTERVAL_MS, IDLE_KICK_MS, PROP_STALE_MS,
   CITY_LIMIT, MAX_SPEED, NAME_MAX, CAR_COLORS,
@@ -8,7 +8,7 @@ import {
 import { CAR_BY_ID, DEFAULT_CAR } from '../../shared/cars.js';
 import { createEarner, earn } from '../../shared/shop.js';
 import { PoliceDirector } from './police.js';
-import { POLICE, STATION, QUEST, inBounds, inChaseZone, nearDoor } from '../../shared/bridge.js';
+import { POLICE, STATION, QUEST, inBounds, inChaseZone, nearDoor, inGarage } from '../../shared/bridge.js';
 
 const MAX_CONNECTIONS = 40;          // termasuk yang masih di menu (belum hello)
 const MSG_PER_SEC = 120;             // di atas ini pesan dibuang
@@ -30,9 +30,11 @@ export function cleanName(name, id) {
 
 export class Room {
   // requireAuth: hello wajib membawa tiket (lihat auth/tickets.js); credit(userId, koin) -> Promise<saldo|null> menyimpan koin ke akun
-  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '', mono = now, wall = Date.now, tickets = null, requireAuth = false, credit = null, quest = null } = {}) {
+  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '', mono = now, wall = Date.now, tickets = null, requireAuth = false, credit = null, quest = null, admin = null } = {}) {
     this.log = log;
     this.police = new PoliceDirector(); this.policeAt = 0;
+    this.admin = admin ? { key: admin.key instanceof AdminKey ? admin.key : new AdminKey(admin.code), grant: admin.grant } : null;   // peralatan admin (kode di env VPS)
+    this.adminLimit = new AttemptLimiter({ max: 5, windowMs: 10 * 60 * 1000 });
     this.quest = quest;   // layanan misi (tahap, denda, hadiah) di DB; null = hanya di memori (tes/legacy)
     this.mono = mono; this.wall = wall; this.tickets = tickets; this.requireAuth = requireAuth; this.credit = credit; this.lastFlush = 0;
     this.unlockBook = unlock instanceof UnlockBook ? unlock : new UnlockBook(unlock);   // kode dari env UNLOCK_CODES (bukan dari repo)
@@ -97,6 +99,7 @@ export class Room {
       case 'unlock': return this.onUnlock(c, m);
       case 'race-join': if (c.player) this.runRace(this.race.join(c.player.id, this.clock(), c.player.name)); return;
       case 'police': if (c.player) this.onPolice(c.player, m); return;
+      case 'admin': if (c.player) this.onAdmin(c, c.player, m); return;
       case 'claim': if (c.player) this.claim(c.player, m.ids); return;
       case 'release': if (c.player) this.release(c.player, m.ids); return;
     }
@@ -404,6 +407,22 @@ export class Room {
     p.tp = this.mono() + 15000; p.hits = 0;
     const r = p.quest === 'jail' ? QUEST.JAIL : QUEST.EXIT;
     this.send(p.conn, { t: 'police', e: 'resume', stage: p.quest, need: QUEST.DOOR_HITS, x: r.x, z: r.z, yaw: r.yaw });
+  }
+
+  // Peralatan admin: HANYA untuk akun yang sudah menyelesaikan misi, sedang berada DI DALAM garasi Pos Polisi, dan memasukkan kode admin yang benar.
+  // Semua kegagalan dijawab sama ('invalid') supaya tidak membocorkan syarat mana yang kurang; percobaan dibatasi 5 per 10 menit per akun dan per IP.
+  async onAdmin(c, p, m) {
+    const fail = () => this.send(c, { t: 'admin', ok: false, reason: 'invalid' });
+    if (!this.admin || !this.admin.key.enabled || !p.userId || !p.done || !p.last || !inGarage(p.last.x, p.last.z)) return fail();
+    const t = this.clock();
+    if (!this.adminLimit.allow(`u${p.userId}`, t) || !this.adminLimit.allow(`ip${c.ip}`, t)) return this.send(c, { t: 'admin', ok: false, reason: 'slow' });
+    if (!this.admin.key.check(m.code)) { this.log(`admin: kode salah dari #${p.userId}`); return fail(); }
+    try {
+      const save = await this.admin.grant(p.userId);
+      if (!save) return fail();
+      this.log(`admin: peralatan diberikan ke #${p.userId} "${p.name}"`);   // kode tidak dicatat
+      this.send(c, { t: 'admin', ok: true, save });
+    } catch (e) { this.log(`[admin] gagal: ${e.message}`); fail(); }
   }
 
   // pesan dari klien: tabrakan dengan pintu garasi (hanya saat dikurung)

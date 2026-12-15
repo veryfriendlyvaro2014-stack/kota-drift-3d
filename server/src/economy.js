@@ -21,6 +21,7 @@ export function createEconomy({ db, unlockBook, unlockLimit, tickets, requireVer
     },
     // diterima juga oleh Room (koin dari ngebut / balapan)
     credit: (userId, n) => profile.credit(db, userId, n),
+    adminGrant: (userId) => profile.adminGrant(db, userId),
     // misi Pulau Polisi (dipakai Room)
     quest: {
       setStage: (userId, stage) => profile.setStage(db, userId, stage),

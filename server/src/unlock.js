@@ -40,3 +40,16 @@ export class AttemptLimiter {
   }
   prune(now) { for (const [k, l] of this.hits) if (!l.some((t) => now - t < this.windowMs)) this.hits.delete(k); }
 }
+
+// Kode admin (peralatan uji). Seperti UNLOCK_CODES: nilainya hanya ada di env VPS (ADMIN_CODE), tidak di repo/bundle/log.
+// Hanya hash SHA-256 di memori, dibandingkan dengan timingSafeEqual. Kosong = fitur mati.
+import { timingSafeEqual } from 'node:crypto';
+export class AdminKey {
+  constructor(code = '') { const c = normalizeCode(code); this.hash = c ? createHash('sha256').update(c).digest() : null; }
+  get enabled() { return !!this.hash; }
+  check(code) {
+    if (!this.hash) return false;
+    const c = normalizeCode(code); if (!c) return false;
+    return timingSafeEqual(createHash('sha256').update(c).digest(), this.hash);
+  }
+}

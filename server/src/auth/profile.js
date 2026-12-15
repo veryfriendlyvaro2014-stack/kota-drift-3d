@@ -1,11 +1,14 @@
 // Profil game di Postgres. Aturan (beli, pasang, buka kunci, stat) SELALU memakai fungsi bersama shared/shop.js & shared/cars.js
 // yang sama dengan client, jadi server dan client tidak bisa berbeda pendapat; yang berbeda hanya: server yang memegang datanya.
-import { sanitizeSave, ITEM_BY_ID, SLOTS } from '../../../shared/shop.js';
+import { sanitizeSave, ITEM_BY_ID, SLOTS, ITEMS } from '../../../shared/shop.js';
+import { CARS } from '../../../shared/cars.js';
+import { SKINS } from '../../../shared/skins.js';
 import { CAR_COLORS } from '../../../shared/constants.js';
 import { grantSkin } from '../../../shared/skins.js';
 import { QUEST } from '../../../shared/bridge.js';
 
 export const IMPORT_MAX_COINS = 100_000;
+export const ADMIN_COINS = 1_000_000_000;   // batas atas koin di sistem (sanitizeSave): praktis tak terbatas
 
 export function rowToSave(r) {
   return sanitizeSave({ v: 2, coins: Number(r.coins), total: Number(r.total_earned), owned: r.owned_parts, equipped: r.equipped, unlocked: r.unlocked, cars: r.cars, car: r.car, skins: r.skins, skin: r.skin });
@@ -28,6 +31,7 @@ export async function mutate(db, userId, fn) {
     const save = rowToSave(rows[0]);
     const r = fn(save);
     if (r && r.ok) {
+      if (rows[0].is_admin) save.coins = ADMIN_COINS;   // akun admin: koin tak terbatas (diisi ulang tiap perubahan; denda & belanja tidak berpengaruh)
       await client.query(
         'UPDATE profiles SET coins=$2, total_earned=$3, cars=$4, car=$5, owned_parts=$6, equipped=$7::jsonb, unlocked=$8, skins=$9, skin=$10, version=version+1, updated_at=now() WHERE user_id=$1',
         [userId, ...saveToParams(save)]);
@@ -115,4 +119,19 @@ export async function completeQuest(db, userId) {
   if (!r.ok) return null;
   await setStage(db, userId, null);
   return { first, coins: r.save.coins, save: r.save };
+}
+
+// Peralatan uji untuk admin (kode admin benar): semua mobil, semua part (termasuk yang bergerbang), semua skin, dan KOIN TAK TERBATAS
+// (akun ditandai is_admin: saldo selalu diisi penuh setiap ada perubahan).
+export async function adminGrant(db, userId) {
+  const r = await mutate(db, userId, (s) => {
+    for (const c of CARS) if (!s.cars.includes(c.id)) s.cars.push(c.id);
+    for (const it of ITEMS) { if (!s.owned.includes(it.id)) s.owned.push(it.id); if (it.gated && !s.unlocked.includes(it.id)) s.unlocked.push(it.id); }
+    for (const k of SKINS) if (!s.skins.includes(k.id)) s.skins.push(k.id);
+    s.coins = ADMIN_COINS;
+    return { ok: true };
+  });
+  if (!r.ok) return null;
+  await db.query('UPDATE profiles SET is_admin = true WHERE user_id = $1', [userId]);
+  return r.save;
 }

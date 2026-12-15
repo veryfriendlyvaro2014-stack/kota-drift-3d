@@ -205,3 +205,20 @@ test('skin & misi polisi di DB: pakai skin butuh punya; selesai misi = +1000 koi
     assert.deepEqual(imp.json.save.skins, [], 'skin tidak ikut diimpor');
   } finally { await s.stop(); }
 });
+
+test('admin: adminGrant memberi semua mobil/part (termasuk bergerbang)/skin dan mengisi koin tanpa menurunkan yang lebih besar', opts, async () => {
+  const s = await setup();
+  try {
+    const u = await s.user();
+    const sv = await profile.adminGrant(s.db, u.id);
+    assert.equal(sv.coins, 1_000_000_000); assert.deepEqual([...sv.cars].sort(), ['coupe', 'gtr', 'kota', 'muscle']); assert.deepEqual(sv.skins, ['police']);
+    assert.ok(sv.owned.includes('ex-tank') && sv.unlocked.includes('ex-tank') && sv.owned.includes('en-3'));
+    // koin tak terbatas: belanja besar & denda tidak mengurangi saldo (diisi ulang), dan sifat admin persisten
+    await profile.credit(s.db, u.id, 5);
+    const buy = await u.call('POST', '/api/shop/buy', { id: 'ex-tank' }); assert.equal(buy.json.error, 'owned');
+    const f = await profile.fine(s.db, u.id); assert.equal(f.coins, 1_000_000_000, 'denda tidak berpengaruh');
+    assert.equal((await profile.getProfile(s.db, u.id)).save.coins, 1_000_000_000);
+    const w = await s.user(); await profile.credit(s.db, w.id, 10);
+    assert.equal((await profile.fine(s.db, w.id)).coins, 55, 'akun biasa tetap kena denda (110 -> 55)');
+  } finally { await s.stop(); }
+});
