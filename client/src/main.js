@@ -23,7 +23,7 @@ import { keys, typing } from './input.js';
 import { updateCamera } from './camera.js';
 import { hud, drawMini } from './hud.js';
 import { startNetwork, joinGame, updateNet, remotes } from './net/multiplayer.js';
-import { net, on } from './net/client.js';
+import { net, on, serverWall } from './net/client.js';
 import { getProfile, lobbyReady, leaveLobby } from './lobby.js';
 import { runFlow } from './auth/ui.js';
 import './police/admin.js';
@@ -43,7 +43,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   fpsNow = Math.round(fpsNow * 0.9 + (1 / Math.max(dt, 0.001)) * 0.1);
-  updateTimeOfDay();
+  updateTimeOfDay(serverWall());
   drive(dt);
   updateNet(dt); updatePolice(dt); updateRobbers(dt); updateOfficer(dt); updateHarbor(dt, now / 1000);
   // Kecepatan tinggi (Knalpot Tank ~278 m/s = 4,6 m per langkah 1/60 dtk) bisa menembus dinding setebal 2 m:

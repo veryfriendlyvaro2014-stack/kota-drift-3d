@@ -99,7 +99,7 @@ export class Room {
     switch (m.t) {
       case 'hello': return this.join(c, m);
       case 'ping':
-        this.send(c, { t: 'pong', c: m.c, s: now() });
+        this.send(c, { t: 'pong', c: m.c, s: now(), w: Date.now() });
         if (c.player && Number.isFinite(m.r)) c.player.rtt = Math.max(0, Math.min(9999, Math.round(m.r)));
         return;
       case 'unlock': return this.onUnlock(c, m);
@@ -132,7 +132,7 @@ export class Room {
     const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, skin: src.skin === 'police' ? 'police' : null, quest: acct && (acct.stage === 'jail' || acct.stage === 'escape') ? acct.stage : null, done: !!(acct && acct.done), adminUntil: 0, rq: acct && acct.rq ? acct.rq : null, rn: acct && acct.rn ? acct.rn : 0, rcut: 0, prevPos: null, hits: 0, lastHit: 0, cine: 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, kmh: 0, vx: 0, vz: 0, arrest: null, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
     const others = [...this.players.values()].map(publicInfo);
     c.player = p; this.players.set(id, p);
-    this.send(c, { t: 'welcome', id, slot, s: now(), players: others, props: this.propsSnapshot(), rn: this.race.msToNext(this.clock()), police: this.police.publicState() });
+    this.send(c, { t: 'welcome', id, slot, s: now(), w: Date.now(), players: others, props: this.propsSnapshot(), rn: this.race.msToNext(this.clock()), police: this.police.publicState() });
     this.broadcast({ t: 'join', p: publicInfo(p) }, p);
     this.broadcastLobby();
     if (p.quest) this.resume(p);
