@@ -38,6 +38,8 @@ function zzzSprite() {
 /* ---------------- kucing (di kota saat 'search', di Pos Polisi saat 'chase') ---------------- */
 const catE = { h: null, z: null, mode: 'sleep', t: 0, pos: new THREE.Vector3(), home: new THREE.Vector3(), dir: new THREE.Vector3(), at: null };
 const ry = (dx, dz) => Math.atan2(dx, dz);   // model menghadap +Z
+// titik kucing untuk peta mini (null bila misi tidak sedang mencari kucing)
+export const catTarget = () => (game.started ? catSpot() : null);
 function catSpot() { return granny.stage === 'search' ? GRANNY.CAT1 : granny.stage === 'chase' ? GRANNY.CAT2 : null; }
 
 function updateCat(dt) {

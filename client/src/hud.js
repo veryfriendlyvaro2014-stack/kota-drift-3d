@@ -8,6 +8,7 @@ import { remotes } from './net/multiplayer.js';
 import { colorHex } from './car/remoteCar.js';
 import { BRIDGE, ISLAND, STATION } from '../../shared/bridge.js';
 import { police, policeCars } from './police/police.js';
+import { catTarget } from './npc/granny.js';
 
 const mini = $('mini'), mctx = mini.getContext('2d'), elSpeed = $('speed'), elGear = $('gear'), elBar = $('barfill'), elFps = $('fps');
 export function drawMini() {
@@ -45,6 +46,21 @@ export function drawMini() {
     c.fillStyle = blink ? '#ff3030' : '#3a6bff'; c.beginPath(); c.arc(pc.x, pc.z, 6 / sc, 0, 7); c.fill(); c.stroke();
   }
   c.restore();
+  // kucing nenek (misi Nenek & Kucing): penanda oranye berdenyut; di luar jangkauan peta = panah di tepi
+  const cat = catTarget();
+  if (cat) {
+    const th = -Math.PI / 2 - Math.atan2(fwdW.z, fwdW.x), dx = cat.x - cp.x, dz = cat.z - cp.z;
+    let sx = (dx * Math.cos(th) - dz * Math.sin(th)) * sc, sy = (dx * Math.sin(th) + dz * Math.cos(th)) * sc;
+    const L = Math.hypot(sx, sy), R = 70, far = L > R;
+    if (far) { sx *= R / L; sy *= R / L; }
+    const px = S / 2 + sx, py = S / 2 + 18 + sy, pulse = 1 + 0.25 * Math.sin(performance.now() / 260);
+    c.save();
+    if (far) { c.translate(px, py); c.rotate(Math.atan2(sy, sx)); c.fillStyle = '#ffb347'; c.strokeStyle = '#05070b'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(11, 0); c.lineTo(2, -6); c.lineTo(2, 6); c.closePath(); c.fill(); c.stroke(); c.rotate(-Math.atan2(sy, sx)); c.translate(-px, -py); }
+    c.fillStyle = 'rgba(255,179,71,.35)'; c.beginPath(); c.arc(px - (far ? sx * 0.12 : 0), py - (far ? sy * 0.12 : 0), 11 * pulse, 0, 7); c.fill();
+    c.fillStyle = '#ffb347'; c.strokeStyle = '#05070b'; c.lineWidth = 1.5; c.beginPath(); c.arc(px - (far ? sx * 0.12 : 0), py - (far ? sy * 0.12 : 0), 8, 0, 7); c.fill(); c.stroke();
+    c.font = '12px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🐈', px - (far ? sx * 0.12 : 0), py - (far ? sy * 0.12 : 0) + 1);
+    c.restore();
+  }
   c.save(); c.translate(S / 2, S / 2 + 18); c.fillStyle = '#ff4d3d'; c.beginPath(); c.moveTo(0, -9); c.lineTo(6, 7); c.lineTo(0, 3); c.lineTo(-6, 7); c.closePath(); c.fill(); c.restore();
 }
 
