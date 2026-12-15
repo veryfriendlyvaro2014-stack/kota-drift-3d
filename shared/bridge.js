@@ -52,6 +52,24 @@ export const POLICE = {
   ARREST_MS: 17000,            // lama sinematik penangkapan sebelum dilepas
 };
 
+/* ---------------- misi "Kabur dari Pulau Polisi" ---------------- */
+// Ditangkap (pertama kali / belum menyelesaikan misi): sinematik ke pos polisi -> DI DALAM garasi, pintu harus ditabrak DOOR_HITS kali
+// dengan kecepatan >= DOOR_MIN_KMH -> sinematik keluar -> harus kabur ke kota sambil dikejar -> sampai kota = misi selesai
+// (REWARD_COINS + Skin Polisi). Tertangkap lagi saat kabur: koin dipotong setengah + sinematik berbeda + dibawa balik ke kota.
+export const QUEST = {
+  DOOR_HITS: 5, DOOR_MIN_KMH: 7, REWARD_COINS: 1000, REWARD_SKIN: 'police',
+  WIN_X: BRIDGE.X0 - 10,                                                  // melewati gerbang ke arah kota = lolos
+  DOOR_Z: STATION.BAY_Z,                                                  // bidang pintu garasi
+  JAIL: { x: STATION.X, z: -6, yaw: Math.PI / 2 },                       // di dalam garasi, menghadap pintu (selatan)
+  EXIT: { x: STATION.X - 30, z: BRIDGE.Z + 4, yaw: 0 },                  // setelah pintu jebol, di jalan pulau menghadap jembatan
+  CITY: { x: BRIDGE.X0 - 36, z: BRIDGE.Z, yaw: 0 },                      // dikembalikan ke kota (di dalam gerbang, menghadap barat)
+  ESCORT_MS: 15000,                                                       // sinematik diantar kembali ke kota
+  EXIT_MS: 6500,                                                          // sinematik keluar garasi
+  COMPLETE_MS: 12000,                                                     // sinematik MISSION COMPLETE
+};
+// dalam jangkauan pintu garasi (dari dalam): posisi tengah mobil
+export const nearDoor = (x, z) => Math.abs(x - STATION.X) <= STATION.BAY_W / 2 + 1.5 && z >= QUEST.DOOR_Z - 8 && z <= QUEST.DOOR_Z + 1;
+
 /* ---------------- graf jalan (persimpangan kota + simpul jembatan) ---------------- */
 // Simpul = persimpangan (ROAD_CENTERS[i], ROAD_CENTERS[j]); jembatan: rantai simpul di z = BRIDGE.Z ke arah +x.
 const C = ROAD_CENTERS, N = C.length;

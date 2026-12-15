@@ -63,7 +63,7 @@ onPreset((p) => {
   for (const c of cars) { c.tailBase = tailBaseFor(p); for (const l of c.headLights) l.intensity = 2200 * p.head; }
 });
 
-const PROC_DIMS = { sx: 1, sz: 1, halfLen: 2.1 };
+const PROC_DIMS = { sx: 1, sz: 1, halfLen: 2.1, halfW: 0.95, roof: 0.93 };
 const WHEEL_REST = [[-1.35, -0.2, 0.92], [-1.35, -0.2, -0.92], [1.35, -0.2, 0.92], [1.35, -0.2, -0.92]];   // pusat roda fisika (lokal chassis), urutan = indeks roda vehicle
 export const GROUND_Y = -0.58;                                                                          // aspal di sistem lokal chassis (pusat roda diam -0.2, jari-jari 0.38)
 
@@ -189,7 +189,7 @@ function buildModelVisual(id, gltf, color) {
   const wheelOff = centers.map((v, i) => new THREE.Vector3(v.x + off.x - WHEEL_REST[i][0], v.y + off.y - WHEEL_REST[i][1], v.z + off.z - WHEEL_REST[i][2]));
   const halfLen = (all.max.x - all.min.x) / 2, halfW = (all.max.z - all.min.z) / 2;
   const refs = { stockTips: [], stockWing: [], stockFront: { visible: true }, stockRear: { visible: true } };
-  return { group, wheels, wheelOff, wheelR: R, refs, paint: mats.paint, tailMat: mats.tail, siren: mats.siren, dims: { sx: halfLen / 2.1, sz: halfW / 0.95, halfLen }, halfW };
+  return { group, wheels, wheelOff, wheelR: R, refs, paint: mats.paint, tailMat: mats.tail, siren: mats.siren, dims: { sx: halfLen / 2.1, sz: halfW / 0.95, halfLen, halfW, roof: all.max.y + off.y - 0.15 }, halfW };
 }
 
 function disposeObj(o) {
@@ -209,10 +209,52 @@ function swapVisual(car, v) {
   car.body = v.group; car.mesh.add(v.group);
   car.wheels = v.wheels; for (const w of v.wheels) { w.visible = shown; scene.add(w); }
   car.refs = v.refs; car.paint = v.paint; car.tailMat = v.tailMat; car.siren = v.siren || null;
+  car.skinGroup = null; car.skinMats = null;   // grup skin lama ikut terbuang bersama badan lama; dipasang ulang di bawah
   car.wheelOff = v.wheelOff; car.wheelR = v.wheelR; car.dims = v.dims;
   car.tips = scaleTips(STOCK_TIPS, v.dims);
   const hw = (v.halfW ?? 0.95) / 0.95;
   car.headLights.forEach((sp, i) => { const sg = i ? 1 : -1; sp.position.set(-v.dims.halfLen, 0.25, sg * 0.62 * hw); });
+  if (car.skinId) setSkin(car, car.skinId);   // skin ikut berpindah ke badan baru
+}
+
+/* ---------------- skin (kosmetik untuk semua mobil) ---------------- */
+// Skin Polisi: cat hitam + strip putih di kedua sisi + lampu sirene biru/merah di atap, menyesuaikan ukuran tiap model (dims).
+const SKIN_PAINT = 0x0b0e14;
+function buildSkinGroup(d) {
+  const g = new THREE.Group(), mats = [];
+  const white = new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.35, metalness: 0.2 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.5, metalness: 0.4 });
+  const blue = new THREE.MeshStandardMaterial({ color: 0x0a0f2a, emissive: 0x2a5cff, emissiveIntensity: 0.3 });
+  const red = new THREE.MeshStandardMaterial({ color: 0x2a0a0a, emissive: 0xff2020, emissiveIntensity: 0.3 });
+  mats.push(blue, red);
+  const y = Math.max(0.2, d.roof * 0.42), hl = d.halfLen * 0.9, hw = d.halfW;
+  for (const s of [-1, 1]) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(hl * 1.5, 0.3, 0.03), white); stripe.position.set(d.halfLen * 0.05, y, s * (hw + 0.012)); g.add(stripe);
+    const low = new THREE.Mesh(new THREE.BoxGeometry(hl * 1.5, 0.08, 0.03), white); low.position.set(d.halfLen * 0.05, y - 0.26, s * (hw + 0.012)); g.add(low);
+  }
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, Math.max(0.6, hw * 1.0)), dark); bar.position.set(d.halfLen * 0.08, d.roof + 0.06, 0); g.add(bar);
+  const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, Math.max(0.26, hw * 0.42)), blue); l1.position.set(d.halfLen * 0.08, d.roof + 0.14, -Math.max(0.15, hw * 0.24)); g.add(l1);
+  const l2 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, Math.max(0.26, hw * 0.42)), red); l2.position.set(d.halfLen * 0.08, d.roof + 0.14, Math.max(0.15, hw * 0.24)); g.add(l2);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return { g, mats };
+}
+// id = 'police' | null. Cat pilihan pemain disimpan di car.userColor dan kembali saat skin dilepas.
+export function setSkin(car, id) {
+  if (car.skinGroup) { car.body.remove(car.skinGroup); disposeObj(car.skinGroup); car.skinGroup = null; car.skinMats = null; }
+  car.skinId = id || null;
+  if (id === 'police') {
+    if (car.userColor == null) car.userColor = car.paint.color.getHex();
+    car.paint.color.setHex(SKIN_PAINT);
+    const { g, mats } = buildSkinGroup(car.dims || PROC_DIMS);
+    car.skinGroup = g; car.skinMats = mats; car.body.add(g);
+  } else if (car.userColor != null) { car.paint.color.setHex(car.userColor); car.userColor = null; }
+}
+// warna pilihan pemain: bila sedang berskin, disimpan dulu dan baru terlihat setelah skin dilepas
+export function setUserColor(car, hex) { if (car.skinId) car.userColor = hex; else car.paint.color.setHex(hex); }
+export function updateSkin(car, t) {
+  if (!car.skinMats) return;
+  const ph = Math.floor(t * 5) % 2;
+  car.skinMats[0].emissiveIntensity = ph ? 0.2 : 5; car.skinMats[1].emissiveIntensity = ph ? 5 : 0.2;
 }
 
 const STOCK_TIPS = [[2.2, -0.05, -0.5], [2.2, -0.05, 0.5]];

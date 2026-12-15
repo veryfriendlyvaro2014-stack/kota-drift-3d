@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { worldGroup } from './city.js';
-import { staticBox } from './physics.js';
+import * as CANNON from 'cannon-es';
+import { staticBox, world, GROUP } from './physics.js';
 import { canvasTex, asphaltTex, facade } from './textures.js';
 import { WALL, E, RW } from './layout.js';
 import { BRIDGE, ISLAND, STATION } from '../../../shared/bridge.js';
@@ -112,7 +113,7 @@ building(ISLAND.X0 + 188, Z - 52, 26, 26, 24, 0);
 building(ISLAND.X0 + 20, Z + 25, 14, 14, 9, 5);
 
 /* ---------------- Pos Polisi ---------------- */
-const door = { mesh: null, open: 0, target: 0 };
+const door = { mesh: null, open: 1, target: 1, z: 0, shake: 0, dmg: 0, broken: false, fall: 0, mat: null };   // terbuka secara bawaan (pintu hanya tertutup bagi pemain yang dikurung)
 const sirenBar = [];
 {
   const X = STATION.X, W = STATION.W, D = STATION.D, H = 14, zc = STATION.Z, bay = STATION.BAY_W / 2, zBack = zc - D / 2, zFront = STATION.BAY_Z;
@@ -142,7 +143,8 @@ const sirenBar = [];
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(28, 7), signMat); sign.position.set(X, 10.2, zFront + 0.1); worldGroup.add(sign);
   // pintu garasi (naik saat konvoi mendekat)
   const dm = new THREE.MeshStandardMaterial({ map: canvasTex(256, 256, (ctx, w, h) => { ctx.fillStyle = '#7a828c'; ctx.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 32) { ctx.fillStyle = '#566069'; ctx.fillRect(0, y, w, 4); } }), roughness: 0.6, metalness: 0.4 });
-  door.mesh = new THREE.Mesh(new THREE.BoxGeometry(bay * 2, 6.2, 0.4), dm); door.mesh.position.set(X, 3.1, zFront + 0.2); door.mesh.castShadow = true; worldGroup.add(door.mesh);
+  door.mat = dm; door.z = zFront + 0.2;
+  door.mesh = new THREE.Mesh(new THREE.BoxGeometry(bay * 2, 6.2, 0.4), dm); door.mesh.position.set(X, 3.1 + 6.4, door.z); door.mesh.castShadow = true; worldGroup.add(door.mesh);
   // lampu bar sirene di atap
   for (const [dx, hex] of [[-4, 0x2a5cff], [4, 0xff2020]]) {
     const m = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: hex, emissiveIntensity: 3 }); const b = new THREE.Mesh(new THREE.BoxGeometry(5, 0.8, 1.2), m); b.position.set(X + dx, H + 0.6, zFront - 3); worldGroup.add(b); sirenBar.push(m);
@@ -156,12 +158,37 @@ const sirenBar = [];
   }
 }
 
+// ---- pintu garasi untuk pemain yang DIKURUNG: tertutup + padat; ditabrak 5 kali (>= 7 km/jam) sampai jebol (lihat police/quest.js) ----
+export const doorBody = new CANNON.Body({ mass: 0 });
+doorBody.addShape(new CANNON.Box(new CANNON.Vec3(STATION.BAY_W / 2, 3.2, 0.4)));
+doorBody.position.set(STATION.X, 3.2, STATION.BAY_Z + 0.2);
+doorBody.collisionFilterGroup = GROUP.STATIC;
+let solid = false;
+const resetDoorMesh = () => { door.broken = false; door.fall = 0; door.dmg = 0; door.shake = 0; door.mesh.visible = true; door.mesh.rotation.set(0, 0, 0); door.mesh.position.z = door.z; door.mat.color.setRGB(1, 1, 1); };
+export function setJailDoor(on) {
+  resetDoorMesh();
+  if (on) { door.open = 0; door.target = 0; door.mesh.position.y = 3.1; if (!solid) { world.addBody(doorBody); solid = true; } }
+  else { if (solid) { world.removeBody(doorBody); solid = false; } door.target = 1; }
+}
+export function doorHit() { door.shake = 1; door.dmg = Math.min(1, door.dmg + 0.2); }
+export function breakDoor() { if (solid) { world.removeBody(doorBody); solid = false; } door.broken = true; door.fall = 0; door.shake = 0; }
+export const doorIsSolid = () => solid;
+
 // dipanggil tiap frame (t = detik)
-export function setStationDoor(open) { door.target = open ? 1 : 0; }
+export function setStationDoor(open) { if (!solid && !door.broken) door.target = open ? 1 : 0; }
 export function updateHarbor(dt, t) {
   sea.material.bumpMap.offset.set((t * 0.004) % 1, (t * 0.0025) % 1);
   door.open += (door.target - door.open) * Math.min(1, dt * 2.5);
-  if (door.mesh) door.mesh.position.y = 3.1 + door.open * 6.4;
+  if (door.mesh && !door.broken) {
+    door.mesh.position.y = 3.1 + door.open * 6.4;
+    door.shake = Math.max(0, door.shake - dt * 2.4);
+    door.mesh.position.z = door.z + Math.sin(t * 70) * 0.18 * door.shake - door.dmg * 0.12;
+    door.mesh.rotation.x = -door.dmg * 0.07 * Math.min(1, door.shake + 0.5);
+    door.mat.color.setRGB(1, 1 - door.dmg * 0.45, 1 - door.dmg * 0.45);
+  } else if (door.mesh && door.broken && door.mesh.visible) {   // jebol: terpental ke luar, jatuh, lalu hilang
+    door.fall += dt; door.mesh.rotation.x -= dt * 1.6; door.mesh.position.z += dt * 9; door.mesh.position.y -= dt * (3 + door.fall * 6);
+    if (door.mesh.position.y < -2) door.mesh.visible = false;
+  }
   const ph = Math.floor(t * 4) % 2; sirenBar[0].emissiveIntensity = ph ? 0.3 : 4; sirenBar[1].emissiveIntensity = ph ? 4 : 0.3;
 }
 export { STATION };

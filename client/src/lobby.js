@@ -5,6 +5,7 @@ import { roster, onRoster, onToast } from './net/multiplayer.js';
 import { police } from './police/police.js';
 import { colorHex } from './car/remoteCar.js';
 import { car } from './car/localCar.js';
+import { setUserColor } from './car/carModel.js';
 import { CAR_COLORS } from '../../shared/constants.js';
 import { account, onAccount, setColor, logout, resendVerification, hasLegacy, importLegacy } from './auth/account.js';
 import { garage } from './shop/shop.js';
@@ -24,7 +25,7 @@ const swatches = CAR_COLORS.map((_, i) => {
 export function pickColor(i) {
   color = i;
   swatches.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
-  car.paint.color.setHex(CAR_COLORS[i]);
+  setUserColor(car, CAR_COLORS[i]);
 }
 pickColor(0);
 onAccount((a) => { if (a.user && a.color !== color) pickColor(a.color); renderAcct(); renderCar(); });   // data akun masuk/berubah -> lobi ikut
@@ -63,7 +64,23 @@ function updateGo() {
   goEl.disabled = !owned;
   goEl.textContent = owned ? 'MULAI MENGEMUDI' : 'BELI MOBIL INI DULU';
 }
+// skin polisi: muncul setelah misi selesai; berlaku untuk semua mobil
+const skinBtn = $('skin-btn');
+function renderSkin() {
+  const own = garage.skins.includes('police');
+  $('skin-row').classList.toggle('off', !own);
+  skinBtn.textContent = garage.skin === 'police' ? 'Skin Polisi: AKTIF (lepas)' : 'Pakai Skin Polisi';
+  skinBtn.className = garage.skin === 'police' ? 'use' : '';
+}
+skinBtn.addEventListener('click', async () => {
+  skinBtn.disabled = true;
+  const r = await garage.setSkin(garage.skin === 'police' ? null : 'police');
+  skinBtn.disabled = false;
+  if (!r.ok) msgEl.textContent = r.text;
+  renderSkin();
+});
 function renderCar() {
+  renderSkin();
   const c = CARS[idx], owned = garage.owns(c.id), cur = garage.carId === c.id;
   $('car-name').textContent = c.name; $('car-count').textContent = `${idx + 1}/${CARS.length}`; $('car-desc').textContent = c.desc;
   $('bar-speed').style.width = `${(top(c.id) / top(best)) * 100}%`; $('val-speed').textContent = `${top(c.id)} km/j`;

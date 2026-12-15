@@ -8,6 +8,7 @@ export const COIN_SPEED_KMH = 100;   // batas bawah: di atas ini mulai dapat koi
 export const COIN_TIERS = [{ above: 200, rate: 3 }, { above: COIN_SPEED_KMH, rate: 1 }];
 export const coinRate = (kmh) => { for (const t of COIN_TIERS) if (kmh > t.above) return t.rate; return 0; };
 import { CAR_BY_ID, DEFAULT_CAR, sanitizeCars } from './cars.js';
+import { sanitizeSkins } from './skins.js';
 
 export const SAVE_VERSION = 2;
 export const START_COINS = 100;   // modal awal untuk semua pemain (pemain lama dapat sekali saat save naik ke v2)
@@ -77,7 +78,7 @@ const STOCK_IDS = SLOTS.filter((s) => s.stock).map((s) => s.stock);
 export function createSave() {
   const equipped = {};
   for (const s of SLOTS) equipped[s.id] = s.stock;
-  return { v: SAVE_VERSION, coins: START_COINS, total: 0, owned: [...STOCK_IDS], equipped, unlocked: [], cars: [DEFAULT_CAR], car: DEFAULT_CAR };
+  return { v: SAVE_VERSION, coins: START_COINS, total: 0, owned: [...STOCK_IDS], equipped, unlocked: [], cars: [DEFAULT_CAR], car: DEFAULT_CAR, skins: [], skin: null };
 }
 
 // bersihkan data dari localStorage: id tak dikenal dibuang, angka diperbaiki, part bawaan selalu dimiliki
@@ -92,6 +93,7 @@ export function sanitizeSave(raw) {
   out.owned = [...owned];
   // part bergerbang yang sudah dibuka dengan kode (id katalog); id lain dibuang
   if (Array.isArray(raw.unlocked)) out.unlocked = [...new Set(raw.unlocked.filter((id) => typeof id === 'string' && ITEM_BY_ID[id] && ITEM_BY_ID[id].gated))];
+  Object.assign(out, sanitizeSkins(raw));   // skin (mis. Skin Polisi dari misi)
   Object.assign(out, sanitizeCars(raw));   // mobil yang dimiliki & dipakai (tanpa naik versi: save lama otomatis dapat mobil awal)
   if (raw.equipped && typeof raw.equipped === 'object') {
     for (const s of SLOTS) {

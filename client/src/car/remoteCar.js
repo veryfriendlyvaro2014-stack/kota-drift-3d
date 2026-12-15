@@ -5,7 +5,7 @@ import { clamp, Y, Zax } from '../core/util.js';
 import { world, GROUP } from '../world/physics.js';
 import { emitCarFx, newFxTimers } from '../fx/carFx.js';
 import { SnapBuffer } from '../net/interp.js';
-import { createCarVisual, disposeCarVisual, updateSiren } from './carModel.js';
+import { createCarVisual, disposeCarVisual, updateSiren, setSkin, updateSkin } from './carModel.js';
 import { CAR_COLORS } from '../../../shared/constants.js';
 
 // posisi roda relatif chassis: [x, z, depan?]; y kira-kira posisi diam suspensi
@@ -44,9 +44,10 @@ export function poseWheels(car, m, steer, spinQ) {
 
 export class RemoteCar {
   // police: mobil polisi dari server (id 250+): model polisi, tanpa label nama
-  constructor({ id, name, color, car, police = false }) {
+  constructor({ id, name, color, car, skin = null, police = false }) {
     this.id = id; this.name = name; this.color = color; this.police = police; this.wanted = false;
     this.car = createCarVisual(CAR_COLORS[(color || 0) % CAR_COLORS.length], { headlights: false, carId: car, modelKey: police ? 'police' : null });
+    if (skin) setSkin(this.car, skin);   // skin polisi pemain lain
     this.car.mesh.visible = false; this.car.wheels.forEach((w) => (w.visible = false));
     // body kinematik: mobil lokal bisa menabraknya, tapi ia tidak menggeser props
     this.body = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC });
@@ -85,6 +86,7 @@ export class RemoteCar {
 
     this.car.tailMat.emissiveIntensity = s.br || s.hb ? 4.5 : this.car.tailBase;
     if (this.police) updateSiren(this.car, performance.now() / 1000 + this.id * 0.37);
+    else updateSkin(this.car, performance.now() / 1000 + this.id * 0.21);
 
     const f = this.fx;
     f.th = s.th; f.hb = s.hb; f.boost = s.boost; f.steer = s.steer; f.slip = s.slip;

@@ -8,7 +8,7 @@ import {
 import { CAR_BY_ID, DEFAULT_CAR } from '../../shared/cars.js';
 import { createEarner, earn } from '../../shared/shop.js';
 import { PoliceDirector } from './police.js';
-import { POLICE, STATION, inBounds, inChaseZone } from '../../shared/bridge.js';
+import { POLICE, STATION, QUEST, inBounds, inChaseZone, nearDoor } from '../../shared/bridge.js';
 
 const MAX_CONNECTIONS = 40;          // termasuk yang masih di menu (belum hello)
 const MSG_PER_SEC = 120;             // di atas ini pesan dibuang
@@ -30,9 +30,10 @@ export function cleanName(name, id) {
 
 export class Room {
   // requireAuth: hello wajib membawa tiket (lihat auth/tickets.js); credit(userId, koin) -> Promise<saldo|null> menyimpan koin ke akun
-  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '', mono = now, wall = Date.now, tickets = null, requireAuth = false, credit = null } = {}) {
+  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '', mono = now, wall = Date.now, tickets = null, requireAuth = false, credit = null, quest = null } = {}) {
     this.log = log;
     this.police = new PoliceDirector(); this.policeAt = 0;
+    this.quest = quest;   // layanan misi (tahap, denda, hadiah) di DB; null = hanya di memori (tes/legacy)
     this.mono = mono; this.wall = wall; this.tickets = tickets; this.requireAuth = requireAuth; this.credit = credit; this.lastFlush = 0;
     this.unlockBook = unlock instanceof UnlockBook ? unlock : new UnlockBook(unlock);   // kode dari env UNLOCK_CODES (bukan dari repo)
     this.unlockLimit = new AttemptLimiter({ max: 10, windowMs: 10 * 60 * 1000 });        // cegah tebak kode: 10 percobaan / 10 menit / IP
@@ -95,6 +96,7 @@ export class Room {
         return;
       case 'unlock': return this.onUnlock(c, m);
       case 'race-join': if (c.player) this.runRace(this.race.join(c.player.id, this.clock(), c.player.name)); return;
+      case 'police': if (c.player) this.onPolice(c.player, m); return;
       case 'claim': if (c.player) this.claim(c.player, m.ids); return;
       case 'release': if (c.player) this.release(c.player, m.ids); return;
     }
@@ -117,12 +119,13 @@ export class Room {
     const src = acct || m;   // akun: nama/warna/mobil dari server (tidak bisa dipalsukan klien); legacy: dari pesan hello
     const color = Number.isInteger(src.color) && src.color >= 0 && src.color < CAR_COLORS.length ? src.color : slot % CAR_COLORS.length;
     const car = typeof src.car === 'string' && CAR_BY_ID[src.car] ? src.car : DEFAULT_CAR;   // id tak dikenal -> mobil awal (kosmetik saja)
-    const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, kmh: 0, vx: 0, vz: 0, arrest: null, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
+    const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, skin: src.skin === 'police' ? 'police' : null, quest: acct && (acct.stage === 'jail' || acct.stage === 'escape') ? acct.stage : null, done: !!(acct && acct.done), hits: 0, lastHit: 0, cine: 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, kmh: 0, vx: 0, vz: 0, arrest: null, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
     const others = [...this.players.values()].map(publicInfo);
     c.player = p; this.players.set(id, p);
     this.send(c, { t: 'welcome', id, slot, s: now(), players: others, props: this.propsSnapshot(), rn: this.race.msToNext(this.clock()), police: this.police.publicState() });
     this.broadcast({ t: 'join', p: publicInfo(p) }, p);
     this.broadcastLobby();
+    if (p.quest) this.resume(p);
     this.log(`join #${id} "${p.name}" slot ${slot} dari ${c.ip} (${this.players.size}/${MAX_PLAYERS})`);
   }
 
@@ -344,31 +347,96 @@ export class Room {
     for (const p of this.players.values()) {
       if (!p.last) continue;
       // boleh dikejar HANYA di jembatan atau Pulau Polisi (kota aman); tidak sedang balapan atau ditahan
-      const ok = !p.arrest && !this.racing(p) && inChaseZone(p.last.x, p.last.z) && p.last.y > -5;
+      // skin polisi = tidak dikejar; di penjara garasi / saat sinematik keluar atau selesai misi juga tidak
+      const ok = !p.arrest && !this.racing(p) && inChaseZone(p.last.x, p.last.z) && p.last.y > -5 && p.skin !== 'police' && p.quest !== 'jail' && t >= p.cine;
       view.set(p.id, { id: p.id, name: p.name, x: p.last.x, z: p.last.z, kmh: p.kmh, vx: p.vx, vz: p.vz, ok });
     }
-    for (const ev of this.police.update(dt, view)) {
+    // tahap kabur: pengejaran PAKSA (selalu ada polisi) sampai tertangkap atau tiba di kota
+    const evs = [];
+    for (const p of this.players.values()) {
+      const v = view.get(p.id);
+      if (p.quest === 'escape' && v && v.ok && !this.police.chases.has(p.id)) evs.push(...this.police.forceChase(v));
+      if (p.quest === 'escape' && p.last && p.last.x < QUEST.WIN_X && p.last.x > QUEST.WIN_X - 120 && !p.arrest) this.completeQuest(p);
+    }
+    for (const ev of [...evs, ...this.police.update(dt, view)]) {
       if (ev.e === 'arrest') this.arrest(ev);
+      else if (ev.e === 'chase' && ev.forced) { this.broadcast({ t: 'police', ...ev }); }
       else if (ev.e === 'state') this.broadcast({ t: 'police', ...ev });
       else if (ev.e === 'chase' || ev.e === 'escape') { this.broadcast({ t: 'police', ...ev }); this.log(`polisi: ${ev.e} ${ev.name} (#${ev.id})`); }
     }
   }
 
-  arrest(ev) {
+  // Ditangkap. mode 'jail' = belum menyelesaikan misi: sinematik ke pos polisi lalu dikurung di garasi (harus menjebol pintu);
+  // mode 'escort' = tertangkap lagi saat kabur (koin dipotong setengah) atau sudah pernah menyelesaikan misi: diantar kembali ke kota.
+  async arrest(ev) {
     const p = this.players.get(ev.id);
     if (!p) return;
-    p.arrest = { until: this.mono() + POLICE.ARREST_MS };
+    const t = this.mono(), escape = p.quest === 'escape', mode = escape || p.done ? 'escort' : 'jail';
+    const ms = mode === 'jail' ? POLICE.ARREST_MS : QUEST.ESCORT_MS;
+    p.arrest = { until: t + ms, mode };
     this.flushEarnings(p);
     this.broadcast({ t: 'police', e: 'arrest', id: p.id, name: p.name }, p);
-    this.send(p.conn, { t: 'police', e: 'busted', ms: POLICE.ARREST_MS });
-    this.log(`polisi: ${p.name} ditangkap`);
+    let fine = 0;
+    if (escape && this.quest && p.userId) {
+      try { const r = await this.quest.fine(p.userId); if (r) { fine = r.fine; this.send(p.conn, { t: 'coins', coins: r.coins, delta: -fine, why: 'fine' }); } } catch (e) { this.log(`[misi] gagal denda #${p.userId}: ${e.message}`); }
+    }
+    this.setStage(p, mode === 'jail' ? 'jail' : null);
+    p.hits = 0;
+    this.send(p.conn, { t: 'police', e: 'busted', ms, mode, fine, quest: mode === 'jail' });
+    this.log(`polisi: ${p.name} ditangkap (${mode}${fine ? `, denda ${fine}` : ''})`);
   }
 
-  // setelah sinematik: pemain dipindah ke depan Pos Polisi (server memberi izin teleport satu kali)
+  setStage(p, stage) {
+    p.quest = stage;
+    if (this.quest && p.userId) Promise.resolve(this.quest.setStage(p.userId, stage)).catch((e) => this.log(`[misi] gagal simpan tahap #${p.userId}: ${e.message}`));
+  }
+
+  // setelah sinematik: 'jail' -> dikurung DI DALAM garasi menghadap pintu; 'escort' -> di dalam gerbang kota. Server memberi izin teleport satu kali.
   releaseArrested(p) {
+    const mode = p.arrest.mode;
     p.arrest = null; p.tp = this.mono() + TP_WINDOW_MS; p.eA = 0; p.kmh = 0;
-    const r = STATION.RELEASE;
-    this.send(p.conn, { t: 'police', e: 'release', x: r.x, z: r.z, yaw: r.yaw });
+    const r = mode === 'jail' ? QUEST.JAIL : QUEST.CITY;
+    this.send(p.conn, { t: 'police', e: 'release', mode, x: r.x, z: r.z, yaw: r.yaw });
+  }
+
+  // masuk lagi saat misi berjalan: lanjutkan di tahapnya (tidak bisa kabur dari penjara dengan memutus koneksi)
+  resume(p) {
+    p.tp = this.mono() + 15000; p.hits = 0;
+    const r = p.quest === 'jail' ? QUEST.JAIL : QUEST.EXIT;
+    this.send(p.conn, { t: 'police', e: 'resume', stage: p.quest, need: QUEST.DOOR_HITS, x: r.x, z: r.z, yaw: r.yaw });
+  }
+
+  // pesan dari klien: tabrakan dengan pintu garasi (hanya saat dikurung)
+  onPolice(p, m) {
+    if (m.e !== 'door-hit' || p.quest !== 'jail' || p.arrest || !p.last) return;
+    const t = this.mono(), kmh = Number(m.kmh);
+    if (!Number.isFinite(kmh) || kmh < QUEST.DOOR_MIN_KMH || kmh > 200) return;   // pelan = tidak dihitung
+    if (!nearDoor(p.last.x, p.last.z) || t - p.lastHit < 600) return;            // harus benar-benar di dekat pintu; jeda antar tabrakan
+    p.lastHit = t; p.hits++;
+    this.send(p.conn, { t: 'police', e: 'door', hits: p.hits, need: QUEST.DOOR_HITS });
+    if (p.hits >= QUEST.DOOR_HITS) this.breakOut(p);
+  }
+
+  // pintu jebol: sinematik keluar garasi, lalu tahap kabur (pengejaran paksa)
+  breakOut(p) {
+    p.hits = 0; p.cine = this.mono() + QUEST.EXIT_MS + 1500; p.tp = this.mono() + QUEST.EXIT_MS + 15000;
+    this.setStage(p, 'escape');
+    this.send(p.conn, { t: 'police', e: 'exit', ms: QUEST.EXIT_MS, x: QUEST.EXIT.x, z: QUEST.EXIT.z, yaw: QUEST.EXIT.yaw });
+    this.broadcast({ t: 'police', e: 'breakout', id: p.id, name: p.name }, p);
+    this.log(`polisi: ${p.name} menjebol pintu garasi`);
+  }
+
+  // sampai kota: polisi berhenti mengejar, hadiah 1.000 koin + Skin Polisi, sinematik MISSION COMPLETE
+  async completeQuest(p) {
+    this.police.endChase(p.id, null, true); this.police.grant(p.id, 60);
+    p.cine = this.mono() + QUEST.COMPLETE_MS + 2000;
+    this.setStage(p, null);
+    let res = null;
+    if (this.quest && p.userId) { try { res = await this.quest.complete(p.userId); } catch (e) { this.log(`[misi] gagal hadiah #${p.userId}: ${e.message}`); } }
+    if (res) { p.done = true; this.send(p.conn, { t: 'coins', coins: res.coins, delta: res.first ? QUEST.REWARD_COINS : 0, why: 'quest' }); }
+    this.send(p.conn, { t: 'police', e: 'complete', ms: QUEST.COMPLETE_MS, first: res ? res.first : true, reward: QUEST.REWARD_COINS, save: res ? res.save : null });
+    this.broadcast({ t: 'police', e: 'won', id: p.id, name: p.name }, p);
+    this.log(`polisi: ${p.name} menyelesaikan misi`);
   }
 
   housekeeping() {
@@ -378,4 +446,4 @@ export class Room {
   }
 }
 
-const publicInfo = (p) => ({ id: p.id, name: p.name, color: p.color, car: p.car, slot: p.slot });
+const publicInfo = (p) => ({ id: p.id, name: p.name, color: p.color, car: p.car, skin: p.skin, slot: p.slot });

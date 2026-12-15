@@ -8,9 +8,10 @@ import { createCarVisual, disposeCarVisual, updateSiren } from '../car/carModel.
 import { poseWheels } from '../car/remoteCar.js';
 import { setStationDoor } from '../world/harbor.js';
 import { sirenLevel } from '../audio.js';
-import { BRIDGE, ISLAND, STATION } from '../../../shared/bridge.js';
+import { BRIDGE, ISLAND, STATION, QUEST } from '../../../shared/bridge.js';
+import { onBustedEnd } from './hooks.js';
 
-const B = { active: false, t: 0, cops: [], curve: null, L: 0, s: 0, v: 0, spin: 0, yaw: 0, shot: 0, holdT: 0, fade: false, timer: 0, camFix: null, ms: 0 };
+const B = { mode: 'jail', fine: 0, aEnd: 5, active: false, t: 0, cops: [], curve: null, L: 0, s: 0, v: 0, spin: 0, yaw: 0, shot: 0, holdT: 0, fade: false, timer: 0, camFix: null, ms: 0 };
 const html = document.documentElement;
 const tmp = new THREE.Vector3(), tmpB = new THREE.Vector3(), q = new THREE.Quaternion(), qa = new THREE.Quaternion(), spinQ = new THREE.Quaternion(), Zax = new THREE.Vector3(0, 0, 1), Yax = new THREE.Vector3(0, 1, 0);
 const COP_OFF = [{ off: 15, lat: 0, cap: 8 }, { off: 30, lat: 0, cap: 0 }, { off: -11, lat: 3.2, cap: 28 }, { off: -11, lat: -3.2, cap: 28 }];   // jarak di sepanjang jalur (m), geser samping, berhenti x m sebelum ujung
@@ -19,8 +20,10 @@ const yawOf = (dx, dz) => Math.atan2(dz, -dx);
 
 function newCop() { const c = createCarVisual(0xffffff, { headlights: false, modelKey: 'police' }); return c; }
 
-export function startBusted(ms) {
+// opts.mode: 'jail' (ke garasi pos polisi lalu dikurung) | 'escort' (diantar kembali ke kota; opts.fine = denda koin bila tertangkap saat kabur)
+export function startBusted(ms, opts = {}) {
   if (B.active) return;
+  B.mode = opts.mode === 'escort' ? 'escort' : 'jail'; B.fine = opts.fine || 0; B.aEnd = B.mode === 'jail' ? 5 : 3.4;
   B.active = true; B.t = 0; B.ms = ms; B.shot = 0; B.s = 0; B.v = 0; B.holdT = 0; B.fade = false; B.camFix = null;
   game.cine = 'busted'; game.frozen = true; html.classList.add('cinematic');
   B.cops = [0, 1, 2, 3].map(newCop);
@@ -35,8 +38,15 @@ export function startBusted(ms) {
   });
   // jalur konvoi: dari jembatan (x=690) ke pos polisi dan masuk garasi
   const X = STATION.X, Z = BRIDGE.Z;
-  B.curve = new THREE.CatmullRomCurve3([[690, Z], [740, Z], [790, Z], [830, Z], [X - 14, Z], [X - 6, Z - 5], [X, Z - 13], [X, Z - 26], [X, Z - 44]].map(([x, z]) => new THREE.Vector3(x, 0.47, z)), false, 'centripetal');
+  const pts = B.mode === 'jail'
+    ? [[690, Z], [740, Z], [790, Z], [830, Z], [X - 14, Z], [X - 6, Z - 5], [X, Z - 13], [X, Z - 26], [X, Z - 44]]
+    : [[560, Z], [520, Z], [480, Z], [440, Z], [404, Z], [372, Z], [352, Z], [QUEST.CITY.x - 14, Z], [QUEST.CITY.x - 30, Z]];   // diantar ke barat: dari jembatan ke dalam gerbang kota
+  B.curve = new THREE.CatmullRomCurve3(pts.map(([x, z]) => new THREE.Vector3(x, 0.47, z)), false, 'centripetal');
   B.L = B.curve.getLength();
+  const h = $('bustedText').querySelector('h1'), p = $('bustedText').querySelector('p');
+  if (B.mode === 'jail') { h.textContent = 'DITANGKAP!'; p.textContent = 'Mobilmu dibawa ke Pos Polisi…'; }
+  else if (B.fine > 0) { h.textContent = 'DITANGKAP LAGI!'; p.textContent = `Denda: setengah koinmu disita (−${B.fine.toLocaleString('id-ID')} koin). Kamu diantar kembali ke kota.`; }
+  else { h.textContent = 'DITANGKAP!'; p.textContent = 'Kamu diantar kembali ke kota.'; }
   $('bustedText').classList.add('on');
   $('fade').classList.remove('on');
   clearTimeout(B.timer); B.timer = setTimeout(() => endBusted(), ms + 5000);   // jaga-jaga bila 'release' tidak sampai
@@ -63,11 +73,11 @@ export function updateBusted(dt, camera) {
   const T = B.t;
   for (const [i, c] of B.cops.entries()) updateSiren(c, T + i * 0.3);
   sirenLevel(0.8);
-  if (T < 5.0) {                                   // babak A: dikepung di tempat
+  if (T < B.aEnd) {                                // babak A: dikepung di tempat
     const a = 0.4 + T * 0.35, r = 9.5 - T * 0.5, cp = chassis.position;
     camera.position.set(cp.x + Math.cos(a + 1) * r, cp.y + 1.7 + Math.sin(T) * 0.2, cp.z + Math.sin(a + 1) * r);
     camera.lookAt(cp.x, cp.y + 0.7, cp.z); camera.fov = 52; camera.updateProjectionMatrix();
-    if (T > 4.2 && !B.fade) { B.fade = true; $('fade').classList.add('on'); }
+    if (T > B.aEnd - 0.8 && !B.fade) { B.fade = true; $('fade').classList.add('on'); }
     return;
   }
   if (B.shot === 0) {                              // pindah ke jembatan: layar hitam sebentar lalu pasang konvoi
@@ -80,7 +90,7 @@ export function updateBusted(dt, camera) {
   B.v = Math.min(26, 3 + Math.sqrt(2 * 9 * Math.max(0, Lp - B.s)));
   if (B.s >= Lp - 0.15) { B.v = 0; B.s = Lp; }
   B.s = Math.min(Lp, B.s + B.v * dt); B.spin += (B.v * dt) / 0.38;
-  setStationDoor(B.s > B.L - 100);
+  if (B.mode === 'jail') setStationDoor(B.s > B.L - 100);
   pathPose(B.s, 0, P0);
   const dyaw = Math.atan2(Math.sin(P0.yaw - B.yaw), Math.cos(P0.yaw - B.yaw)); B.yaw = P0.yaw;
   const steer = Math.max(-0.5, Math.min(0.5, (dyaw / Math.max(dt, 1e-3)) * 0.1));
@@ -101,8 +111,10 @@ export function updateBusted(dt, camera) {
     camera.position.copy(B.camFix); camera.lookAt(pc.x, pc.y + 1.1, pc.z); camera.fov = 40;
   } else if (shot === 3) {   // dari atas, membuntuti
     camera.position.set(pc.x - tx * 20, 17, pc.z - tz * 20); camera.lookAt(pc.x + tx * 8, pc.y + 0.5, pc.z + tz * 8); camera.fov = 52;
-  } else {                   // di depan pos polisi: konvoi masuk garasi
+  } else if (B.mode === 'jail') {   // di depan pos polisi: konvoi masuk garasi
     camera.position.set(STATION.X + 20, 2.2, BRIDGE.Z + 20); camera.lookAt(STATION.X, 3, STATION.Z + 12); camera.fov = 56;
+  } else {                   // gerbang kota: mobil diturunkan di dalam gerbang
+    camera.position.set(QUEST.CITY.x + 24, 2.2, BRIDGE.Z + 17); camera.lookAt(QUEST.CITY.x - 4, 1.4, BRIDGE.Z); camera.fov = 54;
   }
   camera.updateProjectionMatrix();
   if (B.s >= Lp - 0.2) { B.holdT += dt; if (B.holdT > 1.3 && !B.fade) { B.fade = true; $('fade').classList.add('on'); } }
@@ -117,8 +129,9 @@ function endBusted(m = null) {
   for (const c of B.cops) disposeCarVisual(c);
   B.cops = [];
   game.scripted = false; game.frozen = false; game.cine = null; html.classList.remove('cinematic');
-  setStationDoor(false); sirenLevel(0);
+  sirenLevel(0);
   if (m && Number.isFinite(m.x)) placeCar(m.x, m.z, m.yaw || 0);
+  onBustedEnd(m);
   $('bustedText').classList.remove('on');
   setTimeout(() => $('fade').classList.remove('on'), 150);
 }

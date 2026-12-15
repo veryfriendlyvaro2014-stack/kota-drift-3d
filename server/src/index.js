@@ -25,7 +25,8 @@ db.start();
 const requireAuth = process.env.REQUIRE_AUTH === '1';
 const tickets = new Tickets();
 let economy = null;   // diisi setelah room ada (butuh unlockBook milik room)
-const room = new Room({ log, unlock: process.env.UNLOCK_CODES, tickets, requireAuth, credit: (uid, n) => economy.credit(uid, n) });
+const room = new Room({ log, unlock: process.env.UNLOCK_CODES, tickets, requireAuth, credit: (uid, n) => economy.credit(uid, n),
+  quest: { setStage: (u, s) => economy.quest.setStage(u, s), fine: (u) => economy.quest.fine(u), complete: (u) => economy.quest.complete(u) } });
 economy = createEconomy({ db, unlockBook: room.unlockBook, unlockLimit: room.unlockLimit, tickets, requireVerified: process.env.REQUIRE_VERIFIED === '1', log });
 log(`kode akses terpasang: ${room.unlockBook.size}; wajib login: ${requireAuth}; wajib verifikasi email: ${process.env.REQUIRE_VERIFIED === '1'}`);   // jumlahnya saja; isi kode tidak dicatat
 
