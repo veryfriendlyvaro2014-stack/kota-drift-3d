@@ -7,6 +7,7 @@ import { CAR_COLORS } from '../../../shared/constants.js';
 import { grantSkin } from '../../../shared/skins.js';
 import { QUEST } from '../../../shared/bridge.js';
 import { ROBBER } from '../../../shared/robber.js';
+import { GRANNY } from '../../../shared/granny.js';
 
 export const IMPORT_MAX_COINS = 100_000;
 export const ADMIN_COINS = 1_000_000_000;   // batas atas koin di sistem (sanitizeSave): praktis tak terbatas
@@ -16,11 +17,12 @@ export function rowToSave(r) {
 }
 const saveToParams = (s) => [s.coins, s.total, s.cars, s.car, s.owned, JSON.stringify(s.equipped), s.unlocked, s.skins, s.skin];
 
+export const grannyOf = (r) => ({ stage: r.granny_stage || null });
 export const robberOf = (r) => ({ stage: r.robber_stage || null, n: Number(r.robbers_caught) || 0, need: ROBBER.NEED });
 
 export async function getProfile(db, userId) {
   const { rows } = await db.query('SELECT * FROM profiles WHERE user_id = $1', [userId]);
-  return rows[0] ? { save: rowToSave(rows[0]), color: rows[0].color, imported: !!rows[0].imported_at, stage: rows[0].police_stage || null, robber: robberOf(rows[0]) } : null;
+  return rows[0] ? { save: rowToSave(rows[0]), color: rows[0].color, imported: !!rows[0].imported_at, stage: rows[0].police_stage || null, robber: robberOf(rows[0]), granny: grannyOf(rows[0]) } : null;
 }
 
 // Ubah profil secara atomik: baris dikunci (FOR UPDATE), fn(save) memutasi memakai fungsi shared dan mengembalikan {ok,...};
@@ -162,4 +164,25 @@ export async function robberClaim(db, userId) {
     `UPDATE profiles SET robber_stage = 'done', coins = coins + $2, total_earned = total_earned + $2, version = version + 1, updated_at = now()
       WHERE user_id = $1 AND robber_stage = 'ready' RETURNING coins, robber_stage, robbers_caught`, [userId, ROBBER.REWARD_COINS]);
   return rows[0] ? { coins: Number(rows[0].coins), robber: robberOf(rows[0]) } : null;
+}
+
+/* ---------------- misi Nenek & Kucing ---------------- */
+// terima misi: hanya setelah misi polisi (Skin Polisi) DAN misi perampok selesai, dan belum pernah menerima.
+export async function grannyAccept(db, userId) {
+  const { rows } = await db.query(
+    `UPDATE profiles SET granny_stage = 'search'
+      WHERE user_id = $1 AND granny_stage IS NULL AND robber_stage = 'done' AND $2 = ANY(skins) RETURNING granny_stage`, [userId, QUEST.REWARD_SKIN]);
+  return rows[0] ? grannyOf(rows[0]) : null;
+}
+// kucing ditemukan & terbangun (search -> chase). Atomik; hanya sekali.
+export async function grannyFound(db, userId) {
+  const { rows } = await db.query(`UPDATE profiles SET granny_stage = 'chase' WHERE user_id = $1 AND granny_stage = 'search' RETURNING granny_stage`, [userId]);
+  return rows[0] ? grannyOf(rows[0]) : null;
+}
+// kucing ketemu di Pos Polisi (chase -> done) + mobil hadiah masuk garasi dalam UPDATE yang SAMA (tidak bisa terjadi hanya salah satunya / dua kali).
+export async function grannyComplete(db, userId) {
+  const { rows } = await db.query(
+    `UPDATE profiles SET granny_stage = 'done', cars = CASE WHEN $2 = ANY(cars) THEN cars ELSE array_append(cars, $2) END, version = version + 1, updated_at = now()
+      WHERE user_id = $1 AND granny_stage = 'chase' RETURNING *`, [userId, GRANNY.REWARD_CAR]);
+  return rows[0] ? { save: rowToSave(rows[0]), granny: grannyOf(rows[0]) } : null;
 }

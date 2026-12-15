@@ -26,6 +26,7 @@ const requireAuth = process.env.REQUIRE_AUTH === '1';
 const tickets = new Tickets();
 let economy = null;   // diisi setelah room ada (butuh unlockBook milik room)
 const room = new Room({ log, unlock: process.env.UNLOCK_CODES, tickets, requireAuth, credit: (uid, n) => economy.credit(uid, n),
+  granny: { accept: (u) => economy.granny.accept(u), found: (u) => economy.granny.found(u), complete: (u) => economy.granny.complete(u) },
   robber: { accept: (u) => economy.robber.accept(u), caught: (u) => economy.robber.caught(u), claim: (u) => economy.robber.claim(u) },
   admin: { code: process.env.ADMIN_CODE || '', grant: (u) => economy.adminGrant(u) },
   quest: { setStage: (u, s) => economy.quest.setStage(u, s), fine: (u) => economy.quest.fine(u), complete: (u) => economy.quest.complete(u) } });

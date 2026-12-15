@@ -8,7 +8,7 @@ export const COIN_SPEED_KMH = 100;   // batas bawah: di atas ini mulai dapat koi
 export const COIN_TIERS = [{ above: 200, rate: 3 }, { above: COIN_SPEED_KMH, rate: 1 }];
 export const coinRate = (kmh) => { for (const t of COIN_TIERS) if (kmh > t.above) return t.rate; return 0; };
 import { CAR_BY_ID, DEFAULT_CAR, sanitizeCars } from './cars.js';
-import { sanitizeSkins } from './skins.js';
+import { sanitizeSkins, skinAllowed } from './skins.js';
 
 export const SAVE_VERSION = 2;
 export const START_COINS = 100;   // modal awal untuk semua pemain (pemain lama dapat sekali saat save naik ke v2)
@@ -95,6 +95,7 @@ export function sanitizeSave(raw) {
   if (Array.isArray(raw.unlocked)) out.unlocked = [...new Set(raw.unlocked.filter((id) => typeof id === 'string' && ITEM_BY_ID[id] && ITEM_BY_ID[id].gated))];
   Object.assign(out, sanitizeSkins(raw));   // skin (mis. Skin Polisi dari misi)
   Object.assign(out, sanitizeCars(raw));   // mobil yang dimiliki & dipakai (tanpa naik versi: save lama otomatis dapat mobil awal)
+  if (!skinAllowed(out.car)) out.skin = null;   // mobil tanpa skin (Ferrari F40)
   if (raw.equipped && typeof raw.equipped === 'object') {
     for (const s of SLOTS) {
       const id = raw.equipped[s.id];
@@ -162,7 +163,7 @@ function addDown(s, slotId, d) {
   if (a === 'F') s.downF += d; else if (a === 'R') s.downR += d; else { s.downF += d / 2; s.downR += d / 2; }
 }
 export function computeStats(loadout, carId = DEFAULT_CAR) {
-  const cs = (CAR_BY_ID[carId] || CAR_BY_ID[DEFAULT_CAR]).stats;   // bawaan mobil: dikalikan dengan efek part
+  const def = CAR_BY_ID[carId] || CAR_BY_ID[DEFAULT_CAR], cs = def.stats;   // bawaan mobil: dikalikan dengan efek part
   const s = { power: cs.power, accel: 1, drag: 1, down: 1 + cs.down, thrust: 0, flame: 0, tone: 0, grip: cs.grip, steer: cs.steer, downF: 0.5 + cs.down / 2, downR: 0.5 + cs.down / 2 };
   for (const slot of SLOTS) {
     const it = ITEM_BY_ID[loadout[slot.id]];
@@ -171,6 +172,7 @@ export function computeStats(loadout, carId = DEFAULT_CAR) {
     s.power *= f.power ?? 1; s.accel *= f.accel ?? 1; s.drag *= f.drag ?? 1; s.down += f.down ?? 0; addDown(s, slot.id, f.down ?? 0); s.thrust += f.thrust ?? 0;
     s.flame = Math.max(s.flame, f.flame ?? 0); s.tone = Math.max(s.tone, f.tone ?? 0);
   }
+  if (def.cleanParts) s.flame = 0;   // mobil bertampilan bersih: efek visual knalpot (api) tidak muncul; kecepatan/suara tetap mengikuti part
   return s;
 }
 

@@ -135,7 +135,14 @@
   #npcBox{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);z-index:6;width:min(440px,92vw);padding:18px 20px;border-radius:16px;background:rgba(12,16,24,.95);border:1px solid rgba(255,255,255,.28);box-shadow:0 18px 60px rgba(0,0,0,.6)} #npcBox[hidden]{display:none}
   #npcBox h3{font-size:15px;color:#2bd4ff;margin-bottom:6px} #npcText{font-size:14px;line-height:1.55} #npcBtns{display:flex;gap:10px;margin-top:14px;justify-content:flex-end}
   #npcBtns button{cursor:pointer;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff;border-radius:9px;padding:8px 16px;font-size:13px;font-weight:700} #npcBtns button.ok{background:#3ddc84;color:#111;border-color:#3ddc84}
-  .lobby #robberHud,.lobby #npcPrompt,.lobby #npcBox,.cinematic #robberHud,.cinematic #npcPrompt,.cinematic #npcBox{display:none!important}
+  #grannyHud{position:fixed;left:50%;top:132px;transform:translateX(-50%);z-index:3;padding:7px 16px;text-align:center;border-radius:12px;background:rgba(12,16,24,.82);border:1px solid rgba(255,255,255,.28);max-width:92vw;pointer-events:none}
+  #grannyHud b{display:block;font-size:14px;font-weight:800;color:#ffb347} #grannyHud small{font-size:11.5px;opacity:.85} #grannyHud[hidden]{display:none} #grannyHud.bad{border-color:#ff4d4d} #grannyHud.bad b{color:#ff6b6b}
+  #grannyPrompt{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:4;padding:8px 18px;border-radius:12px;background:rgba(12,16,24,.88);border:1px solid #ffb347;font-size:14px;pointer-events:none} #grannyPrompt[hidden]{display:none}
+  #grannyBox{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);z-index:6;width:min(440px,92vw);padding:18px 20px;border-radius:16px;background:rgba(12,16,24,.95);border:1px solid rgba(255,255,255,.28);box-shadow:0 18px 60px rgba(0,0,0,.6)} #grannyBox[hidden]{display:none}
+  #grannyBox h3{font-size:15px;color:#ffb347;margin-bottom:6px} #grannyText{font-size:14px;line-height:1.55} #grannyBtns{display:flex;gap:10px;margin-top:14px;justify-content:flex-end}
+  #grannyBtns button{cursor:pointer;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff;border-radius:9px;padding:8px 16px;font-size:13px;font-weight:700} #grannyBtns button.ok{background:#3ddc84;color:#111;border-color:#3ddc84}
+  #subtitle{position:fixed;left:50%;bottom:11vh;transform:translateX(-50%);z-index:9;width:min(760px,90vw);padding:12px 20px;border-radius:12px;background:rgba(0,0,0,.72);text-align:center;font-size:clamp(15px,calc(var(--W)*.022),26px);line-height:1.45;pointer-events:none;opacity:0;transition:opacity .5s} #subtitle.on{opacity:1} #subtitle b{color:#ffb347;display:block;font-size:.7em;margin-bottom:2px}
+  .lobby #robberHud,.lobby #npcPrompt,.lobby #npcBox,.cinematic #robberHud,.cinematic #npcPrompt,.cinematic #npcBox,.lobby #grannyHud,.lobby #grannyPrompt,.lobby #grannyBox,.cinematic #grannyHud,.cinematic #grannyPrompt,.cinematic #grannyBox,.lobby #subtitle{display:none!important}
   .lobby #policeBanner,.lobby #chaseHud,.lobby #questHud,.lobby #missionText{display:none!important}
   .cinematic #questHud,.cinematic #help,.cinematic #top,.cinematic #players,.cinematic #mapw,.cinematic #speedo,.cinematic #touch,.cinematic #toasts,.cinematic #policeBanner,.cinematic #chaseHud,.cinematic #placePrompt,.cinematic #raceNext,.cinematic #raceBanner,.cinematic #raceCount,.cinematic #raceHud,.cinematic #raceResult{display:none!important}
   #acct{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px;font-size:13px;opacity:.95}
@@ -262,6 +269,10 @@
 <div id="fade"></div>
 <div id="robberHud" hidden><b></b><small></small></div>
 <div id="npcPrompt" hidden>Tekan <b>E</b> untuk bicara dengan Polisi</div>
+<div id="grannyHud" hidden><b></b><small></small></div>
+<div id="grannyPrompt" hidden>Tekan <b>E</b> untuk bicara dengan Nenek</div>
+<div id="grannyBox" hidden><h3>👵 Nenek</h3><div id="grannyText"></div><div id="grannyBtns"></div></div>
+<div id="subtitle"><b></b><span></span></div>
 <div id="npcBox" hidden><h3>👮 Petugas Polisi</h3><div id="npcText"></div><div id="npcBtns"></div></div>
 <div id="adminPanel" hidden>
   <form id="adminLogin" autocomplete="off"><input id="adminPass" type="password" placeholder="Kode" autocomplete="off" aria-label="Kode"></form>
@@ -358,7 +369,7 @@
   </div>
   <button id="go" disabled>Memuat dunia...</button>
   <p style="font-size:13px;opacity:.55">Pakai keyboard. Di HP muncul tombol layar.</p>
-  <p id="credit">Model dari poly.pizza: Sports Car &amp; Police Car oleh Quaternius (CC0) · 2015 Dodge Challenger oleh Grzybek (CC BY 3.0) · Nissan GTR oleh David Sirera (CC BY 3.0) · Elevated Road (jembatan) oleh Jarlan Perez (CC BY 3.0) · Male Officer (NPC polisi) &amp; Prisoner (perampok) oleh J-Toastie (CC BY 3.0)</p>
+  <p id="credit">Model dari poly.pizza: Sports Car &amp; Police Car oleh Quaternius (CC0) · 2015 Dodge Challenger oleh Grzybek (CC BY 3.0) · Nissan GTR oleh David Sirera (CC BY 3.0) · Elevated Road (jembatan) oleh Jarlan Perez (CC BY 3.0) · Male Officer, Prisoner &amp; Generic Female (nenek) oleh J-Toastie (CC BY 3.0) · Cat oleh Quaternius (CC0) · Ferrari F40 oleh PuKkBuMXDD (CC BY 3.0)</p>
   </div>
 </div>
 <script type="module" src="/src/main.js"></script>

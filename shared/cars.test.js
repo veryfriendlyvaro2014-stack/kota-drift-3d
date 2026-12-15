@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { CARS, CAR_BY_ID, DEFAULT_CAR, buyCar, selectCar, sanitizeCars, carAt } from './cars.js';
 import { createSave, sanitizeSave, computeStats, estimateTopKmh } from './shop.js';
 
-test('katalog: mobil awal gratis, sisanya 1000/2000/3000 dan makin kuat', () => {
+test('katalog: mobil awal gratis, yang dijual 1000/2000/3000, dan makin kuat; F40 = hadiah misi', () => {
   assert.equal(CARS[0].id, DEFAULT_CAR); assert.equal(CARS[0].price, 0);
-  assert.deepEqual(CARS.slice(1).map((c) => c.price), [1000, 2000, 3000]);
+  assert.deepEqual(CARS.filter((c) => !c.reward).slice(1).map((c) => c.price), [1000, 2000, 3000]);
+  assert.deepEqual(CARS.filter((c) => c.reward).map((c) => [c.id, c.reward, !!c.noSkin, !!c.cleanParts]), [['f40', 'granny', true, true]]);
   for (let i = 1; i < CARS.length; i++) for (const k of ['power', 'grip', 'steer']) assert.ok(CARS[i].stats[k] > CARS[i - 1].stats[k], `${CARS[i].id}.${k} naik`);
   assert.equal(new Set(CARS.map((c) => c.id)).size, CARS.length);
 });
@@ -76,4 +77,35 @@ test('downforce: dibagi per sumbu menurut lokasi part, ditambah bawaan mobil', a
   // cengkeraman dari downforce: tidak ada saat diam, ada di kecepatan tinggi
   assert.equal(gripFromDown(0), 1); assert.ok(gripFromDown(4000) > 1.3);
   assert.equal(inducedDrag(base), 1); assert.ok(inducedDrag(wing) > 1);
+});
+
+import { selectSkin, grantSkin, skinAllowed } from './skins.js';
+import { ITEM_BY_ID } from './shop.js';
+
+test('F40: tidak bisa dibeli (hadiah misi), tapi bisa dipakai bila dimiliki', () => {
+  const s = createSave(); s.coins = 1e9;
+  assert.deepEqual(buyCar(s, 'f40'), { ok: false, reason: 'reward' }); assert.equal(s.coins, 1e9); assert.ok(!s.cars.includes('f40'));
+  assert.equal(selectCar(s, 'f40').reason, 'notowned');
+  s.cars.push('f40'); assert.equal(buyCar(s, 'f40').reason, 'owned'); assert.equal(selectCar(s, 'f40').ok, true); assert.equal(s.car, 'f40');
+});
+
+test('F40: skin polisi tidak bisa dipasang; pindah ke F40 melepas skin; save berskin+F40 dibersihkan', () => {
+  const s = createSave(); grantSkin(s, 'police'); s.cars.push('f40', 'gtr');
+  assert.equal(selectSkin(s, 'police').ok, true); assert.equal(s.skin, 'police');
+  assert.equal(selectCar(s, 'f40').ok, true); assert.equal(s.skin, null, 'skin dilepas saat pindah ke F40');
+  assert.deepEqual(selectSkin(s, 'police'), { ok: false, reason: 'nocar' }); assert.equal(s.skin, null);
+  assert.equal(selectSkin(s, null).ok, true);   // melepas tetap boleh
+  assert.equal(selectCar(s, 'gtr').ok, true); assert.equal(selectSkin(s, 'police').ok, true);   // mobil lain tetap bisa
+  assert.equal(skinAllowed('f40'), false); assert.equal(skinAllowed('gtr'), true); assert.equal(skinAllowed('kota'), true);
+  const dirty = sanitizeSave({ v: 2, coins: 5, cars: ['f40'], car: 'f40', skins: ['police'], skin: 'police' });
+  assert.equal(dirty.car, 'f40'); assert.equal(dirty.skin, null); assert.deepEqual(dirty.skins, ['police']);
+});
+
+test('F40: part tetap menambah performa tetapi efek visual api knalpot dimatikan (mobil lain tidak berubah)', () => {
+  const l = { ...createSave().equipped, exhaust: 'ex-hyper', engine: 'en-3' };
+  const f = computeStats(l, 'f40'), g = computeStats(l, 'gtr'), stock = computeStats(createSave().equipped, 'f40');
+  assert.equal(f.flame, 0, 'tanpa api di F40'); assert.equal(g.flame, 3, 'GTR tetap berapi');
+  assert.ok(f.power > stock.power * 1.4, 'tenaga part tetap berlaku'); assert.ok(estimateTopKmh(f) > estimateTopKmh(stock), 'kecepatan naik karena part');
+  assert.equal(f.tone, 3, 'suara tetap');
+  assert.ok(ITEM_BY_ID['ex-hyper'].fx.flame === 3, 'data part tidak diubah');
 });

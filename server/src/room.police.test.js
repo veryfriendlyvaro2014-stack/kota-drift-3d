@@ -7,6 +7,7 @@ import { PROTOCOL_VERSION } from '../../shared/constants.js';
 import { POLICE, STATION, BRIDGE, ISLAND, ROAD_END_X, QUEST } from '../../shared/bridge.js';
 import { Tickets } from './auth/tickets.js';
 import { ROBBER } from '../../shared/robber.js';
+import { GRANNY } from '../../shared/granny.js';
 
 class FakeWs extends EventEmitter {
   readyState = 1; bufferedAmount = 0; sent = [];
@@ -156,8 +157,13 @@ function setupQuest(info, n = 1, adminCode = 'KODE-ADMIN-UJI') {
     caught: async (u) => { calls.rn = (calls.rn || 0) + 1; return { stage: calls.rn >= ROBBER.NEED ? 'ready' : 'active', n: calls.rn }; },
     claim: async (u) => { calls.rClaim = (calls.rClaim || 0) + 1; return { coins: 4000, robber: { stage: 'done', n: ROBBER.NEED } }; },
   };
+  const granny = {
+    accept: async () => { calls.gAccept = (calls.gAccept || 0) + 1; return { stage: 'search' }; },
+    found: async () => { calls.gFound = (calls.gFound || 0) + 1; return { stage: 'chase' }; },
+    complete: async () => { calls.gDone = (calls.gDone || 0) + 1; return { save: { cars: ['kota', 'f40'], car: 'kota' }, granny: { stage: 'done' } }; },
+  };
   const admin = { code: adminCode, grant: async (u) => { calls.admin = (calls.admin || 0) + 1; return { coins: 1000000000, cars: ['kota', 'coupe', 'muscle', 'gtr'], skins: ['police'] }; } };
-  const room = new Room({ log: () => {}, timers: false, mono: () => mono, wall: () => mono, tickets, requireAuth: true, quest, admin, robber, credit: async (u, n) => { (calls.credit = calls.credit || []).push([u, n]); return 5000 + n; } });
+  const room = new Room({ log: () => {}, timers: false, mono: () => mono, wall: () => mono, tickets, requireAuth: true, quest, admin, robber, granny, credit: async (u, n) => { (calls.credit = calls.credit || []).push([u, n]); return 5000 + n; } });
   const ws = new FakeWs(); room.connect(ws, 'ip0');
   ws.msg({ t: 'hello', v: PROTOCOL_VERSION, ticket: tickets.issue({ userId: 7, name: 'Q', color: 0, car: 'kota', skin: null, stage: null, done: false, ...info }) });
   const others = [];
@@ -344,6 +350,7 @@ test('perampok: 10 tertangkap -> siap diklaim; hadiah hanya dekat NPC, hanya sek
   assert.ok(S.ws.json('robber').some((m) => m.e === 'deny')); assert.equal(S.calls.rClaim, undefined);
   S.p.last = { x: ROBBER.NPC.x, y: 0.5, z: ROBBER.NPC.z + 2 }; await S.room.onRobber(S.p, { e: 'claim' });
   assert.equal(S.calls.rClaim, 1); assert.equal(S.ws.json('coins').find((m) => m.why === 'robber').delta, ROBBER.REWARD_COINS); assert.equal(S.p.rq, 'done');
+  assert.ok(S.ws.json('granny').some((m) => m.e === 'state' && m.stage === null), 'misi Nenek & Kucing terbuka setelah hadiah diambil');
   await S.room.onRobber(S.p, { e: 'claim' }); assert.equal(S.calls.rClaim, 1, 'hanya sekali');
   const N = setupQuest({ done: false, rq: null }); N.p.last = { x: ROBBER.NPC.x, y: 0.5, z: ROBBER.NPC.z };
   await N.room.onRobber(N.p, { e: 'accept' }); assert.equal(N.calls.rAccept, undefined, 'belum selesai misi polisi');
@@ -399,4 +406,60 @@ test('sinkron waktu: welcome & pong membawa jam dinding SERVER (w) supaya siklus
   S.ws.msg({ t: 'ping', c: 1 });
   const pong = S.ws.json('pong').at(-1);
   assert.ok(Math.abs(pong.w - Date.now()) < 2000, 'pong.w = Date.now() server');
+});
+
+
+/* ---------------- misi Nenek & Kucing ---------------- */
+const placeAt = (S, x, z, kmh = 0) => { S.p.last = { x, y: 0.5, z }; S.p.kmh = kmh; S.p.lastV = kmh / 3.6; };
+const gmsgs = (S, e) => S.ws.json('granny').filter((m) => m.e === e);
+
+test('nenek: state terkirim saat join hanya bila misi polisi+perampok selesai; terima misi hanya dekat nenek dan sekali', async () => {
+  const A = setupQuest({ done: true, rq: 'done', gq: null });
+  assert.equal(gmsgs(A, 'state').length, 1, 'terbuka'); assert.equal(gmsgs(A, 'state')[0].stage, null, 'tahap null = belum diterima');
+  for (const info of [{ done: true, rq: 'active' }, { done: false, rq: null }, { done: true, rq: 'ready' }]) assert.equal(gmsgs(setupQuest(info), 'state').length, 0, JSON.stringify(info));
+  placeAt(A, 300, 300); await A.room.onGranny(A.p, { e: 'accept' });
+  assert.ok(gmsgs(A, 'deny').length >= 1); assert.equal(A.calls.gAccept, undefined, 'jauh dari nenek');
+  placeAt(A, GRANNY.NPC.x, GRANNY.NPC.z + 2); await A.room.onGranny(A.p, { e: 'accept' });
+  assert.equal(A.calls.gAccept, 1); assert.equal(A.p.gq, 'search'); assert.equal(gmsgs(A, 'state').at(-1).stage, 'search');
+  await A.room.onGranny(A.p, { e: 'accept' }); assert.equal(A.calls.gAccept, 1, 'tidak bisa menerima dua kali');
+  const N = setupQuest({ done: true, rq: 'active', gq: null }); placeAt(N, GRANNY.NPC.x, GRANNY.NPC.z);
+  await N.room.onGranny(N.p, { e: 'accept' }); assert.equal(N.calls.gAccept, undefined, 'misi perampok belum selesai');
+  const X = setupQuest({ done: true, rq: 'done', gq: null }); placeAt(X, GRANNY.NPC.x, GRANNY.NPC.z);
+  await X.room.onGranny(X.p, { e: 'steal' }); assert.equal(X.calls.gAccept, undefined, 'pesan tak dikenal');
+});
+
+test('nenek: tahap cari: dekat kucing tapi terlalu cepat -> kucing kabur (peringatan berjeda); pelan & dekat -> ditemukan sekali, tahap chase', async () => {
+  const S = setupQuest({ done: true, rq: 'done', gq: 'search' });
+  const c = GRANNY.CAT1;
+  placeAt(S, c.x + 200, c.z); S.room.tickGranny(); assert.equal(gmsgs(S, 'spot').length, 0, 'jauh: belum terlihat');
+  placeAt(S, c.x + 30, c.z, 60); S.room.tickGranny();
+  assert.equal(gmsgs(S, 'spot').length, 1, 'kucing terlihat'); assert.equal(gmsgs(S, 'spook').length, 1, 'terlalu cepat: kucing kabur');
+  S.room.tickGranny(); assert.equal(gmsgs(S, 'spot').length, 1, 'petunjuk tidak diulang'); assert.equal(gmsgs(S, 'spook').length, 1, 'peringatan berjeda');
+  S.adv(GRANNY.SPOOK_MS + 100); placeAt(S, c.x + 3, c.z, 40); S.room.tickGranny(); assert.equal(gmsgs(S, 'spook').length, 2); assert.equal(S.p.gq, 'search', 'dekat tapi cepat: tidak ditemukan');
+  assert.equal(S.calls.gFound, undefined);
+  placeAt(S, c.x + 3, c.z, GRANNY.SLOW_KMH - 1); S.room.tickGranny(); await flush();
+  assert.equal(S.calls.gFound, 1); assert.equal(S.p.gq, 'chase'); const f = gmsgs(S, 'found')[0]; assert.ok(f && f.ms === GRANNY.WAKE_MS);
+  S.room.tickGranny(); S.room.tickGranny(); await flush(); assert.equal(S.calls.gFound, 1, 'hanya sekali');
+  const B = setupQuest({ done: true, rq: 'done', gq: 'search' });   // tepat di batas 15 km/jam = masih terlalu cepat
+  placeAt(B, c.x + 3, c.z, GRANNY.SLOW_KMH); B.room.tickGranny(); await flush(); assert.equal(B.calls.gFound, undefined);
+});
+
+test('nenek: tahap chase: ketemu kucing di Pos Polisi -> mobil F40 diberikan sekali + sinematik; terlalu cepat/jauh tidak; tahap lain tidak', async () => {
+  const S = setupQuest({ done: true, rq: 'done', gq: 'chase' });
+  const c = GRANNY.CAT2;
+  placeAt(S, c.x - 40, c.z); S.room.tickGranny(); await flush(); assert.equal(S.calls.gDone, undefined, 'jauh');
+  placeAt(S, c.x + 2, c.z + 3, 150); S.room.tickGranny(); await flush(); assert.equal(S.calls.gDone, undefined, 'terlalu cepat');
+  placeAt(S, c.x + 2, c.z + 3, 20); S.room.tickGranny(); await flush();
+  assert.equal(S.calls.gDone, 1); assert.equal(S.p.gq, 'done');
+  const d = gmsgs(S, 'done')[0]; assert.ok(d); assert.equal(d.car, 'f40'); assert.equal(d.ms, GRANNY.FINAL_MS); assert.ok(d.save.cars.includes('f40'));
+  assert.ok(S.p.cine > S.now(), 'kebal tangkap selama sinematik');
+  S.room.tickGranny(); await flush(); assert.equal(S.calls.gDone, 1, 'hanya sekali');
+  for (const gq of ['search', null, 'done']) { const Z = setupQuest({ done: true, rq: 'done', gq }); placeAt(Z, c.x, c.z, 10); Z.room.tickGranny(); await flush(); assert.equal(Z.calls.gDone, undefined, `tahap ${gq}`); }
+  const R = setupQuest({ done: true, rq: 'active', gq: 'chase' }); placeAt(R, c.x, c.z, 10); R.room.tickGranny(); await flush(); assert.equal(R.calls.gDone, undefined, 'misi perampok belum selesai');
+});
+
+test('nenek: ditangkap polisi / sedang di misi polisi tidak memicu tahap kucing', async () => {
+  const S = setupQuest({ done: true, rq: 'done', gq: 'search' });
+  placeAt(S, GRANNY.CAT1.x + 3, GRANNY.CAT1.z, 5); S.p.arrest = { until: S.now() + 5000, mode: 'escort' };
+  S.room.tickGranny(); await flush(); assert.equal(S.calls.gFound, undefined);
 });

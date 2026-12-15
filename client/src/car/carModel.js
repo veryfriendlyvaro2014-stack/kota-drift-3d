@@ -75,6 +75,8 @@ const MODELS = {
   muscle: { file: 'muscle.glb', len: 4.8, paint: ['Body'], glass: ['Windows.002'], lamp: ['Headlights', 'Long Headlights', 'Sidelights'], tail: ['Tailights.002', 'Brakelights'], tire: ['Tire 0', 'Tire 1'], rim: ['Middle'] },
   // mobil polisi (bukan mobil pemain; dipakai sistem polisi): livery hitam-putih tetap, lampu sirene berkedip biru/merah
   police: { file: 'police.glb', len: 4.5, fixed: { White: 0xf1f1f1, Black: 0x0c0d11 }, glass: ['Windows'], lamp: ['Headlights'], tail: ['TailLights'], tire: ['Black'], siren: { BlueLights: 'blue', WhiteLights: 'red' } },
+  // Ferrari F40 (PuKkBuMXDD, CC BY 3.0): hadiah misi Nenek & Kucing
+  f40: { file: 'f40.glb', len: 4.45, paint: ['bodywork'], glass: ['glass'], lamp: ['front_lights', 'extra_lights'], tail: ['back_lights', 'back_lights_2'], tire: ['kidney'], rim: ['wheels'] },
   gtr: { file: 'gtr.glb', len: 4.6, paint: ['chasis', 'chasis_NONE'], glass: ['glass'], lamp: ['light'], tail: ['redlight'], tire: ['tire'], rim: ['rim'] },
 };
 const WHEEL_NAME = /wheel|circle/i;
@@ -209,12 +211,11 @@ function swapVisual(car, v) {
   car.body = v.group; car.mesh.add(v.group);
   car.wheels = v.wheels; for (const w of v.wheels) { w.visible = shown; scene.add(w); }
   car.refs = v.refs; car.paint = v.paint; car.tailMat = v.tailMat; car.siren = v.siren || null;
-  car.skinGroup = null; car.skinMats = null;   // grup skin lama ikut terbuang bersama badan lama; dipasang ulang di bawah
+  car.skinGroup = null; car.skinMats = null;   // grup skin lama ikut terbuang bersama badan lama; dipasang ulang oleh syncSkin setelah carId diperbarui
   car.wheelOff = v.wheelOff; car.wheelR = v.wheelR; car.dims = v.dims;
   car.tips = scaleTips(STOCK_TIPS, v.dims);
   const hw = (v.halfW ?? 0.95) / 0.95;
   car.headLights.forEach((sp, i) => { const sg = i ? 1 : -1; sp.position.set(-v.dims.halfLen, 0.25, sg * 0.62 * hw); });
-  if (car.skinId) setSkin(car, car.skinId);   // skin ikut berpindah ke badan baru
 }
 
 /* ---------------- skin (kosmetik untuk semua mobil) ---------------- */
@@ -238,10 +239,13 @@ function buildSkinGroup(d) {
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return { g, mats };
 }
-// id = 'police' | null. Cat pilihan pemain disimpan di car.userColor dan kembali saat skin dilepas.
-export function setSkin(car, id) {
+// id = 'police' | null (skin yang DIINGINKAN). Skin tidak tampil di mobil yang tidak bisa berskin (Ferrari F40): tetap diingat dan kembali di mobil lain.
+// Cat pilihan pemain disimpan di car.userColor dan kembali saat skin dilepas.
+export function setSkin(car, id) { car.skinWanted = id || null; syncSkin(car); }
+function syncSkin(car) {
+  const id = car.skinWanted && !CAR_BY_ID[car.carId]?.noSkin ? car.skinWanted : null;
   if (car.skinGroup) { car.body.remove(car.skinGroup); disposeObj(car.skinGroup); car.skinGroup = null; car.skinMats = null; }
-  car.skinId = id || null;
+  car.skinId = id;
   if (id === 'police') {
     if (car.userColor == null) car.userColor = car.paint.color.getHex();
     car.paint.color.setHex(SKIN_PAINT);
@@ -277,6 +281,7 @@ export async function applyCarModel(car, carId, modelKey = null) {
   }
   swapVisual(car, v);
   car.carId = modelKey || (def ? def.id : DEFAULT_CAR); car.built = true;
+  syncSkin(car);   // skin mengikuti badan baru (atau dilepas bila mobil ini tidak bisa berskin)
   return true;
 }
 

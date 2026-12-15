@@ -6,6 +6,8 @@ import {
   CITY_LIMIT, MAX_SPEED, NAME_MAX, CAR_COLORS,
 } from '../../shared/constants.js';
 import { CAR_BY_ID, DEFAULT_CAR } from '../../shared/cars.js';
+import { skinAllowed } from '../../shared/skins.js';
+import { GRANNY, nearGranny, grannyDist } from '../../shared/granny.js';
 import { createEarner, earn } from '../../shared/shop.js';
 import { ROBBER, nearNpc } from '../../shared/robber.js';
 import { PoliceDirector } from './police.js';
@@ -34,10 +36,11 @@ export function cleanName(name, id) {
 
 export class Room {
   // requireAuth: hello wajib membawa tiket (lihat auth/tickets.js); credit(userId, koin) -> Promise<saldo|null> menyimpan koin ke akun
-  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '', mono = now, wall = Date.now, tickets = null, requireAuth = false, credit = null, quest = null, admin = null, robber = null } = {}) {
+  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '', mono = now, wall = Date.now, tickets = null, requireAuth = false, credit = null, quest = null, admin = null, robber = null, granny = null } = {}) {
     this.log = log;
     this.police = new PoliceDirector(); this.policeAt = 0;
     this.robbers = new RobberDirector(); this.robberAt = 0;
+    this.grannySvc = granny;   // layanan misi Nenek & Kucing di DB; null = hanya di memori (tes/legacy)
     this.robberSvc = robber;   // layanan misi perampok di DB; null = hanya di memori (tes/legacy)
     this.admin = admin ? { key: admin.key instanceof AdminKey ? admin.key : new AdminKey(admin.code), grant: admin.grant } : null;   // peralatan admin (kode di env VPS)
     this.adminLimit = new AttemptLimiter({ max: 5, windowMs: 10 * 60 * 1000 });
@@ -107,6 +110,7 @@ export class Room {
       case 'police': if (c.player) this.onPolice(c.player, m); return;
       case 'admin': if (c.player) this.onAdmin(c, c.player, m); return;
       case 'robber': if (c.player) this.onRobber(c.player, m); return;
+      case 'granny': if (c.player) this.onGranny(c.player, m); return;
       case 'claim': if (c.player) this.claim(c.player, m.ids); return;
       case 'release': if (c.player) this.release(c.player, m.ids); return;
     }
@@ -129,7 +133,7 @@ export class Room {
     const src = acct || m;   // akun: nama/warna/mobil dari server (tidak bisa dipalsukan klien); legacy: dari pesan hello
     const color = Number.isInteger(src.color) && src.color >= 0 && src.color < CAR_COLORS.length ? src.color : slot % CAR_COLORS.length;
     const car = typeof src.car === 'string' && CAR_BY_ID[src.car] ? src.car : DEFAULT_CAR;   // id tak dikenal -> mobil awal (kosmetik saja)
-    const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, skin: src.skin === 'police' ? 'police' : null, quest: acct && (acct.stage === 'jail' || acct.stage === 'escape') ? acct.stage : null, done: !!(acct && acct.done), adminUntil: 0, rq: acct && acct.rq ? acct.rq : null, rn: acct && acct.rn ? acct.rn : 0, rcut: 0, prevPos: null, hits: 0, lastHit: 0, cine: 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, kmh: 0, vx: 0, vz: 0, arrest: null, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
+    const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, skin: src.skin === 'police' && skinAllowed(car) ? 'police' : null, quest: acct && (acct.stage === 'jail' || acct.stage === 'escape') ? acct.stage : null, done: !!(acct && acct.done), adminUntil: 0, gq: acct && acct.gq ? acct.gq : null, gcut: 0, gseen: false, gwarn: 0, rq: acct && acct.rq ? acct.rq : null, rn: acct && acct.rn ? acct.rn : 0, rcut: 0, prevPos: null, hits: 0, lastHit: 0, cine: 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, kmh: 0, vx: 0, vz: 0, arrest: null, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
     const others = [...this.players.values()].map(publicInfo);
     c.player = p; this.players.set(id, p);
     this.send(c, { t: 'welcome', id, slot, s: now(), w: Date.now(), players: others, props: this.propsSnapshot(), rn: this.race.msToNext(this.clock()), police: this.police.publicState() });
@@ -137,6 +141,7 @@ export class Room {
     this.broadcastLobby();
     if (p.quest) this.resume(p);
     if (p.done) this.send(c, { t: 'robber', e: 'state', stage: p.rq, n: p.rn, need: ROBBER.NEED });
+    if (p.done && p.rq === 'done') this.send(c, { t: 'granny', e: 'state', stage: p.gq });
     this.log(`join #${id} "${p.name}" slot ${slot} dari ${c.ip} (${this.players.size}/${MAX_PLAYERS})`);
   }
 
@@ -331,6 +336,7 @@ export class Room {
     this.runRace(this.race.update(this.clock(), this.players));
     this.tickPolice();
     this.tickRobbers();
+    this.tickGranny();
     const mt = this.mono();
     if (this.credit && mt - this.lastFlush >= 5000) { this.lastFlush = mt; for (const p of this.players.values()) this.flushEarnings(p); }
     if (!this.players.size) { this.dirtyProps.clear(); return; }
@@ -400,9 +406,68 @@ export class Room {
       p.rq = res.robber.stage;
       this.send(p.conn, { t: 'coins', coins: res.coins, delta: ROBBER.REWARD_COINS, why: 'robber' });
       this.send(p.conn, { t: 'robber', e: 'state', stage: p.rq, n: res.robber.n, need: ROBBER.NEED, reward: ROBBER.REWARD_COINS });
+      this.send(p.conn, { t: 'granny', e: 'state', stage: p.gq });   // misi Nenek & Kucing terbuka
       this.broadcast({ t: 'police', e: 'robber-done', id: p.id, name: p.name }, p);
       this.log(`perampok: ${p.name} mengambil hadiah`);
     }
+  }
+
+  /* ---------- misi Nenek & Kucing ---------- */
+  // Kucing hanya ada di sisi klien (hiasan milik pemain bermisi); SERVER yang memutuskan kapan kucing "ketemu": posisi & kecepatan pemain
+  // diperiksa tiap tick. Tahap 'search': dekat kucing di kota dan pelan (< SLOW_KMH) -> kucing bangun & kabur (tahap 'chase').
+  // Tahap 'chase': dekat kucing di Pos Polisi -> selesai, mobil F40 masuk garasi (UPDATE atomik di DB).
+  tickGranny() {
+    const t = this.mono();
+    for (const p of this.players.values()) {
+      if (!p.gq || p.gq === 'done' || !p.last || p.arrest || p.quest || t < p.gcut || t < p.cine || p.rq !== 'done') continue;
+      const kmh = Math.max(p.kmh, (p.lastV || 0) * 3.6);
+      if (p.gq === 'search') {
+        const d = grannyDist(p.last.x, p.last.z, GRANNY.CAT1);
+        if (d > GRANNY.SPOT_DIST * 1.6) { p.gseen = false; continue; }
+        if (d > GRANNY.SPOT_DIST) continue;
+        if (!p.gseen) { p.gseen = true; this.send(p.conn, { t: 'granny', e: 'spot', slow: GRANNY.SLOW_KMH }); }
+        if (d <= GRANNY.WAKE_DIST && kmh < GRANNY.SLOW_KMH) this.grannyFound(p);
+        else if (kmh >= GRANNY.SLOW_KMH && t >= p.gwarn) { p.gwarn = t + GRANNY.SPOOK_MS; this.send(p.conn, { t: 'granny', e: 'spook' }); }
+      } else if (p.gq === 'chase') {
+        if (grannyDist(p.last.x, p.last.z, GRANNY.CAT2) <= GRANNY.FIND_DIST && kmh <= GRANNY.FIND_MAX_KMH) this.grannyComplete(p);
+      }
+    }
+  }
+
+  async grannyFound(p) {
+    p.gcut = this.mono() + GRANNY.WAKE_MS + 1500; p.cine = Math.max(p.cine, p.gcut);
+    let st = null;
+    if (this.grannySvc && p.userId) { try { st = await this.grannySvc.found(p.userId); } catch (e) { this.log(`[nenek] gagal simpan #${p.userId}: ${e.message}`); } } else st = { stage: 'chase' };
+    if (!st) { p.gcut = 0; return; }
+    p.gq = st.stage; p.gseen = false;
+    this.flushEarnings(p);
+    this.send(p.conn, { t: 'granny', e: 'found', ms: GRANNY.WAKE_MS });
+    this.log(`nenek: ${p.name} menemukan kucing`);
+  }
+
+  async grannyComplete(p) {
+    p.gcut = this.mono() + GRANNY.FINAL_MS + 2000; p.cine = Math.max(p.cine, p.gcut);
+    this.police.endChase(p.id, null, true); this.police.grant(p.id, 60);   // tidak ada polisi yang mengganggu sinematik
+    let res = null;
+    if (this.grannySvc && p.userId) { try { res = await this.grannySvc.complete(p.userId); } catch (e) { this.log(`[nenek] gagal hadiah #${p.userId}: ${e.message}`); } } else res = { save: null, granny: { stage: 'done' } };
+    if (!res) { p.gcut = 0; return; }
+    p.gq = res.granny.stage;
+    this.flushEarnings(p);
+    this.send(p.conn, { t: 'granny', e: 'done', ms: GRANNY.FINAL_MS, car: GRANNY.REWARD_CAR, save: res.save });
+    this.broadcast({ t: 'police', e: 'granny-done', id: p.id, name: p.name }, p);
+    this.log(`nenek: ${p.name} menyelesaikan misi (mobil ${GRANNY.REWARD_CAR})`);
+  }
+
+  // terima misi: hanya dekat nenek, setelah misi polisi & perampok selesai
+  async onGranny(p, m) {
+    const deny = () => this.send(p.conn, { t: 'granny', e: 'deny' });
+    if (m.e !== 'accept' || !p.done || p.rq !== 'done' || p.gq || !p.last || !nearGranny(p.last.x, p.last.z, 3)) return deny();
+    let st = null;
+    if (this.grannySvc && p.userId) { try { st = await this.grannySvc.accept(p.userId); } catch (e) { this.log(`[nenek] gagal terima #${p.userId}: ${e.message}`); } } else st = { stage: 'search' };
+    if (!st) return deny();
+    p.gq = st.stage; p.gseen = false;
+    this.send(p.conn, { t: 'granny', e: 'state', stage: p.gq });
+    this.log(`nenek: ${p.name} menerima misi`);
   }
 
   /* ---------- polisi ---------- */

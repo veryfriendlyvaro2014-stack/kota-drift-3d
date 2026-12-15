@@ -12,7 +12,7 @@ import {
   SLOTS, SLOT_BY_ID, ITEM_BY_ID, itemsOf, createSave, sanitizeSave, buy, equip, owns,
   computeStats, estimateTopKmh, coinRate, isUnlocked,
 } from '../../../shared/shop.js';
-import { ownsCar } from '../../../shared/cars.js';
+import { ownsCar, CAR_BY_ID } from '../../../shared/cars.js';
 
 /* ====================== data pemain ====================== */
 // Koin, mobil, dan part disimpan & diatur oleh SERVER (akun). `save` di sini hanya salinan terakhir dari server;
@@ -100,7 +100,9 @@ function renderList() {
           : gated ? `<button disabled title="Buka dengan kode akses dulu">🔒 ${fmt(it.price)}</button>`
           : `<button data-act="buy" data-id="${it.id}" ${poor ? 'disabled' : ''} title="${poor ? `Kurang ${fmt(it.price - save.coins)} koin` : ''}">Beli 🪙 ${fmt(it.price)}</button>`) + '</div>';
     }
-    html += `<p class="hint">Klik part untuk melihatnya di mobilmu. Part yang dibeli dipasang di <b>Bengkel</b> (gedung oranye di seberang jalan).</p>`;
+    html += CAR_BY_ID[save.car]?.cleanParts
+      ? `<p class="hint"><b>${CAR_BY_ID[save.car].name}</b>: part hanya menambah performa (tenaga, kecepatan, suara). Tampilan mobil dan efek visual knalpot/aksesoris <b>tetap bersih</b>, jadi bentuk aslinya tidak berubah. Part dipasang di <b>Bengkel</b>.</p>`
+      : `<p class="hint">Klik part untuk melihatnya di mobilmu. Part yang dibeli dipasang di <b>Bengkel</b> (gedung oranye di seberang jalan).</p>`;
   }
   listEl.innerHTML = html;
 }
