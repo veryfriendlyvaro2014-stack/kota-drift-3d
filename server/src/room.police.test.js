@@ -209,8 +209,7 @@ test('misi: tahap kabur = pengejaran PAKSA (tetap dikejar walau pelan/jauh), bar
   S.tick(2);
   const ch = S.room.police.chases.get(S.p.id); assert.ok(ch && ch.forced, 'pengejaran paksa'); assert.ok(S.room.police.carsOf(S.p.id).length >= 1);
   // pelan 30 detik: pengejaran paksa tidak berhenti karena "tenang"
-  const cars = S.room.police.carsOf(S.p.id); for (const c of cars) { c.x = 600; c.speed = 0; }
-  S.tick(POLICE.CALM_S + 3);
+  for (let t = 0; t < POLICE.CALM_S + 3; t += 0.05) { S.adv(50); S.room.tick(); for (const c of S.room.police.carsOf(S.p.id)) { c.x = 600; c.speed = 0; } }   // polisi dibekukan jauh: tidak ada penangkapan, hanya diuji bahwa tidak 'lolos'
   assert.ok(S.room.police.chases.has(S.p.id), 'tidak lolos karena tenang');
 });
 
