@@ -10,7 +10,7 @@ export const GRANNY = {
   TALK_DIST: 5,
   CAT1: { x: -143.5, z: -120 },                  // kucing tidur di tepi jalan x = -150 (ujung barat laut kota)
   CAT2: { x: STATION.X - 12, z: STATION.BAY_Z + 4.5 },   // di depan gedung Pos Polisi, Pulau Polisi
-  SLOW_KMH: 15,                                  // harus di bawah ini saat mendekat supaya kucing tidak ketahuan
+  SLOW_KMH: 100,                                 // kecepatan maksimal saat mendekat: lebih cepat = kucing kaget dan kabur
   SPOT_DIST: 38,                                 // kucing mulai terlihat / petunjuk muncul
   WAKE_DIST: 7,                                  // cukup dekat (dan pelan) -> kucing bangun
   SPOOK_MS: 6000,                                // jeda antar peringatan "kucing kabur" bila terlalu cepat

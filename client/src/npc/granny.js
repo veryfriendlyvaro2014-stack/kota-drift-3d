@@ -97,7 +97,7 @@ function renderHud() {
     const d = grannyDist(px, pz, GRANNY.CAT1);
     if (d <= GRANNY.SPOT_DIST) {
       bad = kmh >= GRANNY.SLOW_KMH;
-      title = bad ? `🐈 Terlalu cepat! ${kmh} km/jam` : `🐈 Kucing di dekat! Pelan terus…`;
+      title = bad ? `🐈 Terlalu cepat! ${kmh} km/jam` : `🐈 Kucing di dekat! Dekati terus…`;
       sub = `Kurangi kecepatan di bawah ${GRANNY.SLOW_KMH} km/jam supaya kucing tidak ketahuan, lalu dekati.`;
     } else { title = '🐈 Cari kucing nenek'; sub = `Dia tidur di pinggir jalan, ±${round(d)} m ke arah ${compass(GRANNY.CAT1.x - px, GRANNY.CAT1.z - pz)}.`; }
   } else {
@@ -115,7 +115,7 @@ function render() {
   const add = (label, fn, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = cls; b.addEventListener('click', fn); btns.appendChild(b); };
   const s = granny.stage;
   if (s === null) {
-    txt.innerHTML = `Aduh, tolong aku, Nak! <b>Kucingku hilang</b>. Biasanya dia tidur di pinggir jalan di <b>barat laut kota</b>. Dia penakut: <b>dekati pelan-pelan, di bawah ${GRANNY.SLOW_KMH} km/jam</b>, ya. Mau membantu nenek?`;
+    txt.innerHTML = `Aduh, tolong aku, Nak! <b>Kucingku hilang</b>. Biasanya dia tidur di pinggir jalan di <b>barat laut kota</b>. Dia penakut: <b>dekati dengan kecepatan di bawah ${GRANNY.SLOW_KMH} km/jam</b>, ya. Mau membantu nenek?`;
     add('Terima misi', () => sendJson({ t: 'granny', e: 'accept' }), 'ok'); add('Nanti', close);
   } else if (s === 'search') {
     txt.innerHTML = `Kucingku belum ketemu, Nak. Cari di pinggir jalan di barat laut kota, dan ingat: <b>di bawah ${GRANNY.SLOW_KMH} km/jam</b> saat mendekat supaya dia tidak kabur.`;
@@ -142,7 +142,7 @@ function setState(stage) { granny.stage = stage || null; subs.forEach((fn) => fn
 on('granny', (m) => {
   switch (m.e) {
     case 'state': setState(m.stage); break;
-    case 'spot': say(`🐾 Kucing terlihat! Pelan-pelan, di bawah ${m.slow || GRANNY.SLOW_KMH} km/jam.`); break;
+    case 'spot': say(`🐾 Kucing terlihat! Maksimal ${m.slow || GRANNY.SLOW_KMH} km/jam.`); break;
     case 'spook': spookCat(); say('😾 Kucing kaget dan kabur karena kamu terlalu cepat! Tunggu sebentar, lalu dekati lebih pelan.'); break;
     case 'found': setState('chase'); startWake(m); break;
     case 'done': setState('done'); startFinal(m); break;
