@@ -40,6 +40,8 @@ function puff(x, y, z, vx, vy, vz, size, life, tone, grow, alpha, rise, drag) {
   pLife[i] = pMax[i] = life; pSize[i] = size; pTone[i] = tone; pGrow[i] = grow; pA0[i] = alpha; pRise[i] = rise; pDrag[i] = drag;
   pRot[i] = rnd() * 6.28; pRotV[i] = rr(-1.2, 1.2);
 }
+// asap/api umum untuk efek khusus (ledakan di sinematik)
+export const spawnPuff = (x, y, z, vx, vy, vz, size, life, tone, grow, alpha, rise, drag) => puff(x, y, z, vx, vy, vz, size, life, tone, grow, alpha, rise, drag);
 export function spawnSmoke(p, vx, vz) { // asap ban (putih tebal)
   puff(p.x + rr(-0.15, 0.15), p.y + 0.15, p.z + rr(-0.15, 0.15), vx * 0.15 + rr(-1, 1), rr(0.5, 1.4), vz * 0.15 + rr(-1, 1), rr(0.9, 1.4), rr(1.1, 1.9), 0.95, 2.2, 0.42, 0.5, 1.3);
 }

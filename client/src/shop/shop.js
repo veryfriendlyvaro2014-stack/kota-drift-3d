@@ -3,7 +3,7 @@ import { game } from '../core/game.js';
 import { keys, typing } from '../input.js';
 import { chassis, car, state, setTune } from '../car/localCar.js';
 import { setCarParts } from '../car/parts.js';
-import { applyCarModel, preloadCarModels } from '../car/carModel.js';
+import { applyCarModel, preloadCarModels, setSkin } from '../car/carModel.js';
 import { placeAt, updatePlaces } from '../world/places.js';
 import { coinSound } from '../audio.js';
 import { on } from '../net/client.js';
@@ -31,6 +31,7 @@ const loadout = () => (preview ? { ...save.equipped, [preview.slot]: preview.id 
 function apply() {
   applyCarModel(car, save.car).then((changed) => { if (changed) setCarParts(car, loadout()); });   // model baru: pasang ulang part di badan baru
   const l = loadout(); setCarParts(car, l); setTune(computeStats(l, save.car));
+  setSkin(car, save.skin);
 }
 preloadCarModels();
 apply();
@@ -232,6 +233,13 @@ export const garage = {
   get coins() { return save.coins; },
   get equipped() { return save.equipped; },
   owns: (id) => ownsCar(save, id),
+  get skins() { return save.skins; },
+  get skin() { return save.skin; },
+  async setSkin(id) {   // pakai / lepas skin (null)
+    const r = await api('POST', '/skin', { skin: id });
+    if (r.data.save) setServerSave(r.data.save);
+    return r.ok ? { ok: true } : { ok: false, text: errText(r) };
+  },
   show(id) { return applyCarModel(car, id).then((changed) => { if (changed) setCarParts(car, loadout()); }); },
   // async: hasil server { ok, reason?, need? } + salinan data terbaru
   async buy(id) {

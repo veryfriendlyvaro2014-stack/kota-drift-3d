@@ -2,17 +2,19 @@
 // yang sama dengan client, jadi server dan client tidak bisa berbeda pendapat; yang berbeda hanya: server yang memegang datanya.
 import { sanitizeSave, ITEM_BY_ID, SLOTS } from '../../../shared/shop.js';
 import { CAR_COLORS } from '../../../shared/constants.js';
+import { grantSkin } from '../../../shared/skins.js';
+import { QUEST } from '../../../shared/bridge.js';
 
 export const IMPORT_MAX_COINS = 100_000;
 
 export function rowToSave(r) {
-  return sanitizeSave({ v: 2, coins: Number(r.coins), total: Number(r.total_earned), owned: r.owned_parts, equipped: r.equipped, unlocked: r.unlocked, cars: r.cars, car: r.car });
+  return sanitizeSave({ v: 2, coins: Number(r.coins), total: Number(r.total_earned), owned: r.owned_parts, equipped: r.equipped, unlocked: r.unlocked, cars: r.cars, car: r.car, skins: r.skins, skin: r.skin });
 }
-const saveToParams = (s) => [s.coins, s.total, s.cars, s.car, s.owned, JSON.stringify(s.equipped), s.unlocked];
+const saveToParams = (s) => [s.coins, s.total, s.cars, s.car, s.owned, JSON.stringify(s.equipped), s.unlocked, s.skins, s.skin];
 
 export async function getProfile(db, userId) {
   const { rows } = await db.query('SELECT * FROM profiles WHERE user_id = $1', [userId]);
-  return rows[0] ? { save: rowToSave(rows[0]), color: rows[0].color, imported: !!rows[0].imported_at } : null;
+  return rows[0] ? { save: rowToSave(rows[0]), color: rows[0].color, imported: !!rows[0].imported_at, stage: rows[0].police_stage || null } : null;
 }
 
 // Ubah profil secara atomik: baris dikunci (FOR UPDATE), fn(save) memutasi memakai fungsi shared dan mengembalikan {ok,...};
@@ -27,7 +29,7 @@ export async function mutate(db, userId, fn) {
     const r = fn(save);
     if (r && r.ok) {
       await client.query(
-        'UPDATE profiles SET coins=$2, total_earned=$3, cars=$4, car=$5, owned_parts=$6, equipped=$7::jsonb, unlocked=$8, version=version+1, updated_at=now() WHERE user_id=$1',
+        'UPDATE profiles SET coins=$2, total_earned=$3, cars=$4, car=$5, owned_parts=$6, equipped=$7::jsonb, unlocked=$8, skins=$9, skin=$10, version=version+1, updated_at=now() WHERE user_id=$1',
         [userId, ...saveToParams(save)]);
       await client.query('COMMIT');
       return { ...r, save };
@@ -79,7 +81,7 @@ export async function importLocal(db, userId, raw) {
     };
     const clean = sanitizeSave({ ...out, v: 2 });
     await client.query(
-      'UPDATE profiles SET coins=$2, total_earned=$3, cars=$4, car=$5, owned_parts=$6, equipped=$7::jsonb, unlocked=$8, imported_at=now(), version=version+1, updated_at=now() WHERE user_id=$1',
+      'UPDATE profiles SET coins=$2, total_earned=$3, cars=$4, car=$5, owned_parts=$6, equipped=$7::jsonb, unlocked=$8, skins=$9, skin=$10, imported_at=now(), version=version+1, updated_at=now() WHERE user_id=$1',
       [userId, ...saveToParams(clean)]);
     await client.query('COMMIT');
     return { ok: true, save: clean, refund };
@@ -87,4 +89,30 @@ export async function importLocal(db, userId, raw) {
     await client.query('ROLLBACK').catch(() => {});
     throw e;
   } finally { client.release(); }
+}
+
+/* ---------------- misi Pulau Polisi ---------------- */
+// tahap misi tersimpan di DB supaya memutus koneksi tidak membebaskan dari penjara garasi: null | 'jail' | 'escape'
+export async function setStage(db, userId, stage) {
+  if (stage !== null && stage !== 'jail' && stage !== 'escape') return false;
+  await db.query('UPDATE profiles SET police_stage = $2 WHERE user_id = $1', [userId, stage]);
+  return true;
+}
+// tertangkap lagi saat kabur: koin dipotong setengah (dibulatkan ke bawah). Mengembalikan { fine, coins } atau null.
+export async function fine(db, userId) {
+  const r = await mutate(db, userId, (s) => { const f = Math.floor(s.coins / 2); s.coins -= f; return { ok: true, fine: f }; });
+  return r.ok ? { fine: r.fine, coins: r.save.coins, save: r.save } : null;
+}
+// misi selesai: hadiah koin + Skin Polisi, tahap dihapus. Idempotent untuk skin; koin hanya diberikan bila skin belum dimiliki.
+export async function completeQuest(db, userId) {
+  let first = false;
+  const r = await mutate(db, userId, (s) => {
+    first = !s.skins.includes(QUEST.REWARD_SKIN);
+    grantSkin(s, QUEST.REWARD_SKIN);
+    if (first) { s.coins += QUEST.REWARD_COINS; s.total += QUEST.REWARD_COINS; }
+    return { ok: true };
+  });
+  if (!r.ok) return null;
+  await setStage(db, userId, null);
+  return { first, coins: r.save.coins, save: r.save };
 }

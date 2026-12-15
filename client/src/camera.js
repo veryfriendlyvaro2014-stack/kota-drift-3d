@@ -8,6 +8,7 @@ import { keys } from './input.js';
 import { chassis, fwdW, state, car } from './car/localCar.js';
 import { updateIntro, cine } from './cine.js';
 import { updateBusted } from './police/busted.js';
+import { updateScene } from './police/scenes.js';
 
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
 let orbit = 0, menuOrbit = 0, wasMenu = false, offsetOn = false;
@@ -44,6 +45,7 @@ export function updateCamera(dt) {
   const cp = chassis.position;
   applyShift(dt);
   if (game.cine === 'busted') { updateBusted(dt, camera); return; }
+  if (game.cine === 'scene') { updateScene(dt, camera); return; }
   if (game.cine === 'intro') { updateIntro(dt, camera, cp, Math.atan2(fwdW.z, fwdW.x)); return; }
   if (game.cine === 'auth') {   // mobil berputar pelan di sebelah panel login
     orbit += dt * 0.28; camera.position.set(cp.x + Math.cos(orbit) * 9.2, cp.y + 2.0, cp.z + Math.sin(orbit) * 9.2);

@@ -11,6 +11,8 @@ import { INTERP_DELAY_MS } from '../../../shared/constants.js';
 import { POLICE, BRIDGE } from '../../../shared/bridge.js';
 import { E } from '../../../shared/map.js';
 import { startBusted, releaseBusted } from './busted.js';
+import { startExit, startComplete } from './scenes.js';
+import { onResume, onDoor } from './quest.js';
 
 export const police = { chases: [], cars: [], me: false, nearest: Infinity, chasedIds: new Set() };
 const fleet = new Map();   // id -> RemoteCar (polisi)
@@ -32,7 +34,7 @@ function render() {
   const others = police.chases.filter((c) => c.id !== net.id);
   bannerEl.hidden = !others.length;
   if (others.length) bannerEl.innerHTML = others.map((c) => `🚨 <b>${esc(c.name)}</b> sedang dikejar polisi (${c.n} mobil)`).join('<br>');
-  hudEl.hidden = !police.me || game.cine === 'busted';
+  hudEl.hidden = !police.me || game.cine === 'busted' || game.cine === 'scene';
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -43,8 +45,14 @@ on('police', (m) => {
     case 'chase': return say(m.id === net.id ? '🚨 POLISI MENGEJARMU! Kabur atau berhenti.' : `🚨 ${m.name} mulai dikejar polisi!`);
     case 'escape': return say(m.id === net.id ? '✅ Kamu lolos dari polisi!' : `✅ ${m.name} berhasil kabur dari polisi`);
     case 'arrest': return say(`🚔 ${m.name} ditangkap polisi!`);
-    case 'busted': return startBusted(m.ms);
+    case 'busted': return startBusted(m.ms, { mode: m.mode, fine: m.fine });
     case 'release': return releaseBusted(m);
+    case 'resume': return onResume(m);
+    case 'door': return onDoor(m);
+    case 'exit': return startExit(m);
+    case 'complete': return startComplete(m);
+    case 'breakout': return say(`🔨 ${m.name} menjebol pintu garasi polisi!`);
+    case 'won': return say(`🏁 ${m.name} lolos dari Pulau Polisi dan dapat Skin Polisi!`);
   }
 });
 on('car', (id, t, s) => { if (id >= POLICE.ID0) { const c = fleet.get(id); if (c) c.push(t, s); } });
@@ -61,10 +69,10 @@ export function updatePolice(dt) {
   }
   police.nearest = nearest;
   sirenLevel(game.started && nearest < 260 ? 1 - nearest / 260 : 0);
-  if (police.me && game.cine !== 'busted') {
+  if (police.me && game.cine !== 'busted' && game.cine !== 'scene') {
     sirenT += dt; if (sirenT > 0.25) { sirenT = 0; hudSub.textContent = Number.isFinite(nearest) ? `Polisi terdekat: ${Math.round(nearest)} m · berhenti = ditangkap` : 'Polisi mendekat…'; }
   }
-  hudEl.hidden = !police.me || game.cine === 'busted';
+  hudEl.hidden = !police.me || game.cine === 'busted' || game.cine === 'scene';
   // jatuh ke laut (jembatan/pulau): kembali ke gerbang kota; server mengizinkan lompatan ini hanya setelah benar-benar jatuh
   if (chassis.position.y < -13 && game.started) { placeCar(E - 14, BRIDGE.Z, 0); say('🌊 Kamu jatuh ke laut! Kembali ke gerbang kota.'); }
 }

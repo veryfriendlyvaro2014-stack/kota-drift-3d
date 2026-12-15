@@ -4,7 +4,8 @@ import { EventEmitter } from 'node:events';
 import { Room } from './room.js';
 import { encodeCarMsg, decodeSnapshot } from '../../shared/protocol.js';
 import { PROTOCOL_VERSION } from '../../shared/constants.js';
-import { POLICE, STATION, BRIDGE, ISLAND, ROAD_END_X } from '../../shared/bridge.js';
+import { POLICE, STATION, BRIDGE, ISLAND, ROAD_END_X, QUEST } from '../../shared/bridge.js';
+import { Tickets } from './auth/tickets.js';
 
 class FakeWs extends EventEmitter {
   readyState = 1; bufferedAmount = 0; sent = [];
@@ -86,7 +87,7 @@ test('ditangkap: berhenti -> hanya target menerima busted, lainnya arrest; setel
   assert.equal(S.wss[0].json('police').filter((m) => m.e === 'release').length, 0);
   for (let t = 0; t < 2; t += 0.05) { S.adv(50); S.room.tick(); }
   const rel = S.wss[0].json('police').find((m) => m.e === 'release');
-  assert.ok(rel, 'dilepas'); assert.deepEqual([rel.x, rel.z], [STATION.RELEASE.x, STATION.RELEASE.z]);
+  assert.ok(rel, 'dilepas'); assert.equal(rel.mode, 'jail'); assert.deepEqual([rel.x, rel.z], [QUEST.JAIL.x, QUEST.JAIL.z], 'dikurung di dalam garasi');
   // klien teleport (flag reset) ke pos polisi: diterima karena server memberi izin
   S.wss[0].bin(encodeCarMsg(car(rel.x, rel.z, { reset: true })));
   assert.equal(p0.last.x, rel.x, 'teleport diterima'); assert.equal(p0.bad, 0);
@@ -137,4 +138,115 @@ test('kota aman: ngebut 200 km/j di dalam kota tidak pernah dikejar; masuk jemba
   // gerbang: teleport tidak ada, jadi mulai langsung di pangkal jembatan (pemain lain mulai di sana)
   const T = setup(1); T.x = BRIDGE.X0 + 5; T.z = BRIDGE.Z; run(T, 4, 200);
   assert.equal(T.room.police.chases.size, 1, 'di jembatan dikejar');
+});
+
+
+/* ---------------- misi: penjara garasi, kabur, hadiah ---------------- */
+function setupQuest(info, n = 1) {
+  let mono = 0; const calls = { stage: [], fine: [], complete: [] };
+  const tickets = new Tickets();
+  const quest = {
+    setStage: async (u, st) => { calls.stage.push([u, st]); },
+    fine: async (u) => { calls.fine.push(u); return { fine: 250, coins: 250, save: {} }; },
+    complete: async (u) => { calls.complete.push(u); return { first: true, coins: 1250, save: { skins: ['police'], skin: null, coins: 1250 } }; },
+  };
+  const room = new Room({ log: () => {}, timers: false, mono: () => mono, wall: () => mono, tickets, requireAuth: true, quest });
+  const ws = new FakeWs(); room.connect(ws, 'ip0');
+  ws.msg({ t: 'hello', v: PROTOCOL_VERSION, ticket: tickets.issue({ userId: 7, name: 'Q', color: 0, car: 'kota', skin: null, stage: null, done: false, ...info }) });
+  const others = [];
+  for (let i = 1; i < n; i++) { const o = new FakeWs(); room.connect(o, `ip${i}`); o.msg({ t: 'hello', v: PROTOCOL_VERSION, ticket: tickets.issue({ userId: 100 + i, name: `O${i}`, color: i, car: 'kota' }) }); others.push(o); }
+  const p = [...room.players.values()][0];
+  const S = { room, ws, p, others, calls, adv: (ms) => { mono += ms; }, now: () => mono };
+  S.send = (x, z, extra = {}) => { S.adv(50); ws.bin(encodeCarMsg(car(x, z, extra))); room.tick(); };
+  S.tick = (sec) => { for (let t = 0; t < sec; t += 0.05) { S.adv(50); room.tick(); } };
+  S.msgs = (e) => ws.json('police').filter((m) => m.e === e);
+  return S;
+}
+const flush = () => new Promise((r) => setImmediate(r));
+
+test('misi: ditangkap pertama kali -> sinematik -> dikurung di dalam garasi (tahap jail, tersimpan), tidak dikejar selama di penjara', async () => {
+  const S = setupQuest({});
+  S.p.last = { x: 600, y: 0.5, z: BRIDGE.Z };
+  S.room.police.chases.set(S.p.id, { since: 0, arrestT: 0, farT: 0, calmT: 0, name: 'Q', forced: false });
+  await S.room.arrest({ id: S.p.id });
+  assert.equal(S.p.arrest.mode, 'jail'); assert.equal(S.p.quest, 'jail');
+  const busted = S.msgs('busted')[0]; assert.equal(busted.mode, 'jail'); assert.equal(busted.quest, true); assert.equal(busted.fine, 0);
+  assert.deepEqual(S.calls.stage.at(-1), [7, 'jail']);
+  S.tick(POLICE.ARREST_MS / 1000 + 0.2);
+  const rel = S.msgs('release')[0]; assert.equal(rel.mode, 'jail'); assert.deepEqual([rel.x, rel.z], [QUEST.JAIL.x, QUEST.JAIL.z]);
+  S.ws.bin(encodeCarMsg(car(rel.x, rel.z, { reset: true }))); assert.equal(S.p.last.x, rel.x, 'teleport ke dalam garasi diterima');
+  // ngebut di dalam garasi tidak memicu polisi
+  S.tick(1);
+  assert.equal(S.room.police.chases.size, 0);
+});
+
+test('misi: pintu garasi harus ditabrak 5 kali dengan >= 7 km/jam; pelan/jauh/terlalu cepat berturut-turut tidak dihitung', async () => {
+  const S = setupQuest({ stage: 'jail' });
+  const jail = S.msgs('resume')[0]; assert.equal(jail.stage, 'jail'); assert.equal(jail.need, QUEST.DOOR_HITS);
+  S.ws.bin(encodeCarMsg(car(jail.x, jail.z, { reset: true })));   // resume memberi izin teleport
+  const hit = (kmh) => { S.adv(700); S.room.onPolice(S.p, { e: 'door-hit', kmh }); };
+  S.ws.bin(encodeCarMsg(car(QUEST.JAIL.x, 5)));                    // jauh dari pintu
+  S.send(QUEST.JAIL.x, 5); hit(30); assert.equal(S.p.hits, 0, 'jauh dari pintu: tidak dihitung');
+  S.send(QUEST.JAIL.x, 13);                                         // dekat pintu
+  hit(6.9); assert.equal(S.p.hits, 0, 'di bawah 7 km/jam tidak dihitung');
+  hit(7); assert.equal(S.p.hits, 1);
+  S.room.onPolice(S.p, { e: 'door-hit', kmh: 40 }); assert.equal(S.p.hits, 1, 'terlalu rapat dengan tabrakan sebelumnya');
+  hit(25); hit(12); hit(9);
+  assert.equal(S.msgs('door').map((m) => m.hits).join(','), '1,2,3,4');
+  assert.equal(S.msgs('exit').length, 0);
+  hit(50);
+  assert.equal(S.p.quest, 'escape'); const ex = S.msgs('exit')[0];
+  assert.ok(ex); assert.deepEqual([ex.x, ex.z], [QUEST.EXIT.x, QUEST.EXIT.z]); assert.equal(ex.ms, QUEST.EXIT_MS);
+  assert.deepEqual(S.calls.stage.at(-1), [7, 'escape']);
+  // tahap lain tidak bisa mengklaim tabrakan pintu
+  const N = setupQuest({}); N.room.onPolice(N.p, { e: 'door-hit', kmh: 30 }); assert.equal(N.p.hits, 0);
+});
+
+test('misi: tahap kabur = pengejaran PAKSA (tetap dikejar walau pelan/jauh), baru mulai setelah sinematik keluar', () => {
+  const S = setupQuest({ stage: 'escape' });
+  const r = S.msgs('resume')[0]; assert.equal(r.stage, 'escape'); assert.deepEqual([r.x, r.z], [QUEST.EXIT.x, QUEST.EXIT.z]);
+  S.ws.bin(encodeCarMsg(car(r.x, r.z, { reset: true })));
+  S.tick(2);
+  const ch = S.room.police.chases.get(S.p.id); assert.ok(ch && ch.forced, 'pengejaran paksa'); assert.ok(S.room.police.carsOf(S.p.id).length >= 1);
+  // pelan 30 detik: pengejaran paksa tidak berhenti karena "tenang"
+  const cars = S.room.police.carsOf(S.p.id); for (const c of cars) { c.x = 600; c.speed = 0; }
+  S.tick(POLICE.CALM_S + 3);
+  assert.ok(S.room.police.chases.has(S.p.id), 'tidak lolos karena tenang');
+});
+
+test('misi: tertangkap lagi saat kabur -> koin dipotong setengah, sinematik escort, dibawa ke kota, tahap dihapus', async () => {
+  const S = setupQuest({ stage: 'escape' });
+  S.p.last = { x: 700, y: 0.5, z: BRIDGE.Z };
+  await S.room.arrest({ id: S.p.id });
+  const b = S.msgs('busted')[0]; assert.equal(b.mode, 'escort'); assert.equal(b.fine, 250); assert.equal(b.quest, false);
+  assert.deepEqual(S.calls.fine, [7]); assert.equal(S.ws.json('coins').find((m) => m.why === 'fine').delta, -250);
+  assert.equal(S.p.quest, null); assert.deepEqual(S.calls.stage.at(-1), [7, null]);
+  S.tick(QUEST.ESCORT_MS / 1000 + 0.2);
+  const rel = S.msgs('release')[0]; assert.equal(rel.mode, 'escort'); assert.deepEqual([rel.x, rel.z], [QUEST.CITY.x, QUEST.CITY.z]);
+});
+
+test('misi: sampai kota -> complete: pengejaran berhenti, 1.000 koin + Skin Polisi, pemain lain diberi tahu, kebal sementara', async () => {
+  const S = setupQuest({ stage: 'escape' }, 2);
+  S.send(700, BRIDGE.Z); S.p.last = { x: 700, y: 0.5, z: BRIDGE.Z };
+  S.p.cine = 0; S.tick(1);
+  assert.ok(S.room.police.chases.has(S.p.id));
+  S.p.last = { x: QUEST.WIN_X - 5, y: 0.5, z: BRIDGE.Z };
+  S.room.tick(); await flush();
+  const c = S.msgs('complete')[0]; assert.ok(c); assert.equal(c.first, true); assert.equal(c.reward, 1000); assert.deepEqual(c.save.skins, ['police']);
+  assert.equal(S.room.police.chases.size, 0); assert.equal(S.p.quest, null); assert.equal(S.p.done, true);
+  assert.deepEqual(S.calls.complete, [7]); assert.equal(S.ws.json('coins').find((m) => m.why === 'quest').delta, 1000);
+  assert.ok(S.others[0].json('police').some((m) => m.e === 'won' && m.name === 'Q'));
+  S.tick(2); assert.equal(S.room.police.chases.size, 0, 'tidak langsung dikejar lagi');
+});
+
+test('misi selesai: ditangkap lagi tanpa skin -> escort tanpa denda & tanpa misi; berskin polisi -> tidak dikejar sama sekali', async () => {
+  const D = setupQuest({ done: true });
+  D.p.last = { x: 650, y: 0.5, z: BRIDGE.Z };
+  await D.room.arrest({ id: D.p.id });
+  const b = D.msgs('busted')[0]; assert.equal(b.mode, 'escort'); assert.equal(b.fine, 0); assert.equal(D.calls.fine.length, 0); assert.equal(D.p.quest, null);
+  const K = setupQuest({ done: true, skin: 'police' });
+  K.p.last = { x: 600, y: 0.5, z: BRIDGE.Z }; K.send(520, BRIDGE.Z, { vx: 60 });
+  let x = 520; for (let t = 0; t < 8; t += 0.05) { x += 55 * 0.05; K.adv(50); K.ws.bin(encodeCarMsg(car(Math.min(x, 940), BRIDGE.Z, { vx: 55 }))); K.room.tick(); }
+  assert.equal(K.room.police.chases.size, 0, 'skin polisi: tidak dikejar');
+  assert.equal(K.p.skin, 'police');
 });

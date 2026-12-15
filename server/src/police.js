@@ -56,8 +56,8 @@ export class PoliceDirector {
       const near = Math.min(...mine.map((c) => dist(c, p)));
       ch.since += dt;
       ch.arrestT = near <= POLICE.ARREST_DIST ? ch.arrestT + dt : 0;
-      ch.farT = near > POLICE.ESCAPE_DIST ? ch.farT + dt : 0;
-      ch.calmT = p.kmh < POLICE.CHASE_KMH && near > POLICE.CALM_DIST ? ch.calmT + dt : 0;
+      ch.farT = !ch.forced && near > POLICE.ESCAPE_DIST ? ch.farT + dt : 0;
+      ch.calmT = !ch.forced && p.kmh < POLICE.CHASE_KMH && near > POLICE.CALM_DIST ? ch.calmT + dt : 0;
       if (ch.arrestT >= POLICE.ARREST_S) { ev.push({ e: 'arrest', id, name: ch.name }); this.endChase(id, ev, true); this.cool.set(id, POLICE.COOLDOWN_MS / 1000 + POLICE.ARREST_MS / 1000); }
       else if (ch.farT >= POLICE.ESCAPE_S || ch.calmT >= POLICE.CALM_S) { ev.push({ e: 'escape', id, name: ch.name }); this.endChase(id, ev, true); this.cool.set(id, POLICE.COOLDOWN_MS / 1000); }
     }
@@ -68,7 +68,10 @@ export class PoliceDirector {
   }
 
   /* ---------- mulai / akhiri ---------- */
-  startChase(p, ev) {
+  // pengejaran paksa (tahap kabur dari Pulau Polisi): tidak berakhir karena jauh/tenang, hanya karena tertangkap atau sampai kota
+  forceChase(p) { const ev = []; if (!this.chases.has(p.id)) this.startChase(p, ev, true); return ev; }
+
+  startChase(p, ev, forced = false) {
     const active = this.chases.size;
     const want = Math.max(1, Math.floor(POLICE.MAX / (active + 1)));
     const taken = [];
@@ -81,11 +84,11 @@ export class PoliceDirector {
       taken.push(stolen);
     }
     if (!taken.length) return;   // semua mobil sedang dipakai pengejaran lain
-    this.chases.set(p.id, { since: 0, arrestT: 0, farT: 0, calmT: 0, name: p.name });
+    this.chases.set(p.id, { since: 0, arrestT: 0, farT: 0, calmT: 0, name: p.name, forced });
     const spots = this.spawnSpots(p, taken.length);
     taken.forEach((c, i) => this.spawn(c, spots[i], p));
     this.dirty = true;
-    ev.push({ e: 'chase', id: p.id, name: p.name, n: taken.length });
+    ev.push({ e: 'chase', id: p.id, name: p.name, n: taken.length, forced });
   }
 
   endChase(id, ev, silent = false) {

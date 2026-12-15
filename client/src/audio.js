@@ -63,3 +63,18 @@ export function sirenLevel(v) {
   siren.o.frequency.setTargetAtTime(ph ? 960 : 700, t, 0.03);
   siren.g.gain.setTargetAtTime(clamp(v, 0, 1) * 0.07, t, 0.15);
 }
+
+// ledakan mobil: dentuman rendah + semburan noise yang memudar; thud = tabrakan pintu garasi
+export function explodeSound() {
+  if (!audio) return; const c = audio.ctx, t = c.currentTime;
+  const s = c.createBufferSource(); s.buffer = audio.nb; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(120, t + 1.4);
+  const g = c.createGain(); g.gain.setValueAtTime(1.0, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.6); s.connect(f); f.connect(g); g.connect(audio.master); s.start(t, Math.random(), 1.7);
+  const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(24, t + 0.9);
+  const og = c.createGain(); og.gain.setValueAtTime(1.0, t); og.gain.exponentialRampToValueAtTime(0.001, t + 1.1); o.connect(og); og.connect(audio.master); o.start(t); o.stop(t + 1.2);
+}
+export function thudSound(power = 1) {
+  if (!audio) return; const c = audio.ctx, t = c.currentTime;
+  const o = c.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(110 + power * 20, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.25);
+  const g = c.createGain(); g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.connect(g); g.connect(audio.master); o.start(t); o.stop(t + 0.32);
+  const s = c.createBufferSource(); s.buffer = audio.nb; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 600; const ng = c.createGain(); ng.gain.setValueAtTime(0.5, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.2); s.connect(f); f.connect(ng); ng.connect(audio.master); s.start(t, Math.random(), 0.2);
+}

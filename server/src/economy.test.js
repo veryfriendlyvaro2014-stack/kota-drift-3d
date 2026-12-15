@@ -168,3 +168,40 @@ test('tanpa login: semua endpoint ekonomi 401', opts, async () => {
     }
   } finally { await s.stop(); }
 });
+
+test('skin & misi polisi di DB: pakai skin butuh punya; selesai misi = +1000 koin + skin (sekali); tahap tersimpan; denda setengah koin', opts, async () => {
+  const s = await setup();
+  try {
+    const u = await s.user();
+    assert.equal((await u.call('POST', '/api/skin', { skin: 'police' })).json.error, 'notowned');
+    // tahap tersimpan (tidak bisa kabur dari penjara dengan memutus koneksi)
+    assert.equal((await profile.getProfile(s.db, u.id)).stage, null);
+    await profile.setStage(s.db, u.id, 'jail'); assert.equal((await profile.getProfile(s.db, u.id)).stage, 'jail');
+    assert.equal(await profile.setStage(s.db, u.id, 'hacker'), false, 'tahap tak dikenal ditolak');
+    await profile.setStage(s.db, u.id, 'escape');
+    // tiket membawa tahap, skin, dan status selesai
+    const t1 = s.tickets.redeem((await u.call('POST', '/api/ws-ticket')).json.ticket);
+    assert.deepEqual([t1.stage, t1.skin, t1.done], ['escape', null, false]);
+    // denda: setengah koin dibulatkan ke bawah
+    await profile.credit(s.db, u.id, 301);   // 401 koin
+    const f = await profile.fine(s.db, u.id); assert.equal(f.fine, 200); assert.equal(f.coins, 201);
+    assert.equal((await profile.fine(s.db, u.id)).coins, 101, 'denda lagi: 100 dari 201');
+    // selesai misi
+    const before = (await profile.getProfile(s.db, u.id)).save.coins;
+    const c = await profile.completeQuest(s.db, u.id);
+    assert.equal(c.first, true); assert.equal(c.coins, before + 1000); assert.deepEqual(c.save.skins, ['police']);
+    assert.equal((await profile.getProfile(s.db, u.id)).stage, null, 'tahap dihapus');
+    const c2 = await profile.completeQuest(s.db, u.id);
+    assert.equal(c2.first, false); assert.equal(c2.coins, before + 1000, 'hadiah koin hanya sekali');
+    // pakai / lepas skin lewat API; tiket memuatnya
+    const on = await u.call('POST', '/api/skin', { skin: 'police' }); assert.equal(on.status, 200); assert.equal(on.json.save.skin, 'police');
+    const t2 = s.tickets.redeem((await u.call('POST', '/api/ws-ticket')).json.ticket); assert.deepEqual([t2.skin, t2.done], ['police', true]);
+    assert.equal((await u.call('GET', '/api/me')).json.profile.skin, 'police');
+    assert.equal((await u.call('POST', '/api/skin', { skin: null })).json.save.skin, null);
+    assert.equal((await u.call('POST', '/api/skin', { skin: { x: 1 } })).status, 400);
+    // impor data lama tidak bisa menyuntik skin
+    const w = await s.user();
+    const imp = await w.call('POST', '/api/import', { save: { v: 2, coins: 10, skins: ['police'], skin: 'police' } });
+    assert.deepEqual(imp.json.save.skins, [], 'skin tidak ikut diimpor');
+  } finally { await s.stop(); }
+});

@@ -1,6 +1,7 @@
 // Endpoint ekonomi & profil (di bawah /api): semua perubahan koin/mobil/part terjadi di SERVER, bukan di client.
 import { buy, equip, unlock, ITEM_BY_ID } from '../../shared/shop.js';
 import { buyCar, selectCar } from '../../shared/cars.js';
+import { selectSkin } from '../../shared/skins.js';
 import * as profile from './auth/profile.js';
 
 export function createEconomy({ db, unlockBook, unlockLimit, tickets, requireVerified = false, log = () => {} }) {
@@ -20,6 +21,12 @@ export function createEconomy({ db, unlockBook, unlockLimit, tickets, requireVer
     },
     // diterima juga oleh Room (koin dari ngebut / balapan)
     credit: (userId, n) => profile.credit(db, userId, n),
+    // misi Pulau Polisi (dipakai Room)
+    quest: {
+      setStage: (userId, stage) => profile.setStage(db, userId, stage),
+      fine: (userId) => profile.fine(db, userId),
+      complete: (userId) => profile.completeQuest(db, userId),
+    },
     routes(router, { requireAuth, clientIp }) {
       router.post('/shop/buy', requireAuth, async (req, res) => {
         if (needVerified(req, res)) return;
@@ -49,6 +56,10 @@ export function createEconomy({ db, unlockBook, unlockLimit, tickets, requireVer
         log(`[unlock] ${item} akun #${req.auth.userId}`);   // kode tidak dicatat
         reply(res, await profile.mutate(db, req.auth.userId, (s) => unlock(s, item)), { item });
       });
+      router.post('/skin', requireAuth, async (req, res) => {   // pakai / lepas skin (null)
+        const id = req.body?.skin === null ? null : str(req.body?.skin);
+        reply(res, await profile.mutate(db, req.auth.userId, (s) => selectSkin(s, id)));
+      });
       router.patch('/profile', requireAuth, async (req, res) => {
         if (!(await profile.setColor(db, req.auth.userId, req.body?.color))) return res.status(400).json({ error: 'color_invalid' });
         res.json({ ok: true, color: req.body.color });
@@ -64,7 +75,7 @@ export function createEconomy({ db, unlockBook, unlockLimit, tickets, requireVer
       router.post('/ws-ticket', requireAuth, async (req, res) => {
         const p = await profile.getProfile(db, req.auth.userId);
         if (!p) return res.status(400).json({ error: 'no_profile' });
-        res.json({ ticket: tickets.issue({ userId: req.auth.userId, name: req.auth.user.name, color: p.color, car: p.save.car }) });
+        res.json({ ticket: tickets.issue({ userId: req.auth.userId, name: req.auth.user.name, color: p.color, car: p.save.car, skin: p.save.skin, stage: p.stage, done: p.save.skins.includes('police') }) });
       });
     },
   };
