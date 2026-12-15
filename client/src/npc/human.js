@@ -1,5 +1,5 @@
-// Manusia animasi (model "Male Officer", J-Toastie, CC BY 3.0): NPC polisi pemberi misi dan perampok (diwarnai gelap + topeng).
-// Satu file glb dimuat sekali; tiap karakter = klon (SkeletonUtils) dengan mixer sendiri.
+// Manusia animasi (J-Toastie, CC BY 3.0): "Male Officer" untuk NPC polisi, "Prisoner" untuk perampok (rig & animasi sama).
+// Tiap file glb dimuat sekali; tiap karakter = klon (SkeletonUtils) dengan mixer sendiri.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -7,18 +7,21 @@ import { scene } from '../core/renderer.js';
 import { logWarn } from '../core/errorlog.js';
 
 const HEIGHT = 1.8;
-let gltf = null, loading = null;
-export function preloadHuman() {
-  if (!loading) loading = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/officer.glb`).then((g) => { gltf = g; return g; }).catch((e) => { loading = null; logWarn('npc', 'model manusia gagal dimuat', { data: { err: String(e?.message || e) } }); });
-  return loading;
+const gltfs = {}, loadings = {};
+export const HUMAN_MODELS = ['officer', 'prisoner'];
+export function preloadHuman(name) {
+  if (!name) return Promise.all(HUMAN_MODELS.map(preloadHuman));
+  if (!loadings[name]) loadings[name] = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`).then((g) => { gltfs[name] = g; return g; }).catch((e) => { loadings[name] = null; logWarn('npc', 'model manusia gagal dimuat', { data: { name, err: String(e?.message || e) } }); });
+  return loadings[name];
 }
-export const humanReady = () => !!gltf;
+export const humanReady = (name = 'officer') => !!gltfs[name];
 // yaw game (depan = (-cos, sin)) -> rotasi Y model (depan +Z)
 export const faceYaw = (yaw) => Math.atan2(-Math.cos(yaw), Math.sin(yaw));
 
 // tint: warna pengali tekstur seragam (hex) atau null; mask: topeng hitam di kepala. Mengembalikan null bila model belum termuat.
-export function createHuman({ tint = null, mask = false, parent = scene } = {}) {
-  if (!gltf) { preloadHuman(); return null; }
+export function createHuman({ model: name = 'officer', tint = null, mask = false, parent = scene } = {}) {
+  const gltf = gltfs[name];
+  if (!gltf) { preloadHuman(name); return null; }
   const model = SkeletonUtils.clone(gltf.scene);
   const mats = [];
   model.traverse((o) => {

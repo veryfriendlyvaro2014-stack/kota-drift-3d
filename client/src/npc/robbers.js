@@ -54,7 +54,7 @@ export function updateRobbers(dt) {
   for (const [id, e] of fleet) {
     if (now - e.seen > 1800) { e.human?.dispose(); fleet.delete(id); continue; }   // sudah hilang di server (tertangkap / habis waktu)
     const s = e.buf.sample(rt, e.pose); if (!s) continue;
-    if (!e.human) { e.human = createHuman({ tint: 0x2c2c30, mask: true }); if (!e.human) continue; }
+    if (!e.human) { e.human = createHuman({ model: 'prisoner' }); if (!e.human) continue; }
     const p = e.pose, sp = Math.hypot(s.vx, s.vz);
     e.human.root.position.set(p.x, 0, p.z);
     e.human.root.rotation.y = faceYaw(2 * Math.atan2(p.qy, p.qw));   // yaw dari quaternion pose (rotasi Y)
