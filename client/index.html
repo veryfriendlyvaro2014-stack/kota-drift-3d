@@ -124,6 +124,9 @@
   #missionText{position:fixed;left:0;right:0;top:26vh;z-index:9;text-align:center;pointer-events:none;opacity:0;transition:opacity .7s;text-shadow:0 4px 40px #000}
   #missionText.on{opacity:1} #missionText h1{font-size:clamp(34px,calc(var(--W)*.085),88px);font-weight:900;letter-spacing:2px;color:#ffd23d;text-transform:uppercase}
   #missionText p{font-size:clamp(14px,calc(var(--W)*.02),24px);margin-top:6px} #missionReward{display:flex;gap:18px;justify-content:center;margin-top:14px;font-size:clamp(14px,calc(var(--W)*.02),24px);font-weight:800;color:#3ddc84} #missionReward span{padding:6px 16px;border-radius:999px;background:rgba(0,0,0,.55);border:1px solid rgba(61,220,132,.6)}
+  #adminPanel{position:fixed;left:50%;top:36%;transform:translate(-50%,-50%);z-index:10;padding:16px 18px;border-radius:14px;background:rgba(12,16,24,.95);border:1px solid rgba(255,255,255,.28);display:flex;flex-direction:column;gap:9px;min-width:280px;max-width:92vw} #adminPanel[hidden],#adminPanel form[hidden]{display:none}
+  #adminPanel form{display:flex;flex-direction:column;gap:8px} #adminPanel input,#adminPanel select{padding:9px 11px;border-radius:9px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.4);color:#fff;font-size:15px;user-select:text;-webkit-user-select:text}
+  #adminPanel select option{background:#10161d} #adminPanel button{cursor:pointer;border:0;border-radius:9px;padding:9px;font-size:14px;font-weight:800;color:#111;background:#ffd23d} #adminPanelMsg{font-size:12px;color:#ffd23d;min-height:14px;word-break:break-word}
   #adminBox{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:10;padding:16px 18px;border-radius:14px;background:rgba(12,16,24,.94);border:1px solid rgba(255,255,255,.25);display:flex;flex-direction:column;gap:8px;min-width:240px}
   #adminBox[hidden]{display:none} #adminBox input{padding:10px 12px;border-radius:9px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.4);color:#fff;font-size:16px;user-select:text;-webkit-user-select:text} #adminMsg{font-size:12px;color:#ff9a4a;min-height:14px}
   #robberHud{position:fixed;left:50%;top:132px;transform:translateX(-50%);z-index:3;padding:7px 16px;text-align:center;border-radius:12px;background:rgba(12,16,24,.82);border:1px solid rgba(255,255,255,.28);max-width:92vw;pointer-events:none}
@@ -260,6 +263,11 @@
 <div id="robberHud" hidden><b></b><small></small></div>
 <div id="npcPrompt" hidden>Tekan <b>E</b> untuk bicara dengan Polisi</div>
 <div id="npcBox" hidden><h3>👮 Petugas Polisi</h3><div id="npcText"></div><div id="npcBtns"></div></div>
+<div id="adminPanel" hidden>
+  <form id="adminLogin" autocomplete="off"><input id="adminPass" type="password" placeholder="Kode" autocomplete="off" aria-label="Kode"></form>
+  <form id="adminGift" autocomplete="off" hidden><select id="giftTo" aria-label="Pemain"></select><input id="giftAmt" type="number" min="1" max="1000000000" step="1" placeholder="Jumlah koin" aria-label="Jumlah koin"><button type="submit">Kirim hadiah</button></form>
+  <div id="adminPanelMsg" role="status"></div>
+</div>
 <div id="adminBox" hidden><form id="adminForm" autocomplete="off"><input id="adminCode" type="password" placeholder="Kode" autocomplete="off" aria-label="Kode"></form><div id="adminMsg" role="status"></div></div>
 <div id="questHud" hidden><b id="questTitle"></b><small id="questSub"></small></div>
 <div id="missionText"><h1>MISSION COMPLETE</h1><p id="missionSub">Kamu berhasil kabur dari Pulau Polisi!</p><div id="missionReward"></div></div>

@@ -18,6 +18,8 @@ const KICK_MSG_PER_SEC = 400;        // di atas ini koneksi diputus
 const KICK_BAD_UPDATES = 40;         // ~2 detik update mobil tidak valid berturut-turut
 const MAX_BUFFERED = 256 * 1024;     // klien lambat: lewati snapshot daripada menumpuk
 const PROP_LIMIT = CITY_LIMIT * 2;   // props bisa terlempar melewati tembok
+const ADMIN_SESSION_MS = 15 * 60 * 1000;   // sesi panel admin setelah kode benar
+const MAX_GIFT = 1_000_000_000;            // batas hadiah per pengiriman (sama dengan batas saldo)
 const TP_WINDOW_MS = 6000;           // token teleport dari server berlaku sekian ms (cukup untuk 1 update berflag reset)
 
 const t0 = performance.now();
@@ -127,7 +129,7 @@ export class Room {
     const src = acct || m;   // akun: nama/warna/mobil dari server (tidak bisa dipalsukan klien); legacy: dari pesan hello
     const color = Number.isInteger(src.color) && src.color >= 0 && src.color < CAR_COLORS.length ? src.color : slot % CAR_COLORS.length;
     const car = typeof src.car === 'string' && CAR_BY_ID[src.car] ? src.car : DEFAULT_CAR;   // id tak dikenal -> mobil awal (kosmetik saja)
-    const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, skin: src.skin === 'police' ? 'police' : null, quest: acct && (acct.stage === 'jail' || acct.stage === 'escape') ? acct.stage : null, done: !!(acct && acct.done), rq: acct && acct.rq ? acct.rq : null, rn: acct && acct.rn ? acct.rn : 0, rcut: 0, prevPos: null, hits: 0, lastHit: 0, cine: 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, kmh: 0, vx: 0, vz: 0, arrest: null, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
+    const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, skin: src.skin === 'police' ? 'police' : null, quest: acct && (acct.stage === 'jail' || acct.stage === 'escape') ? acct.stage : null, done: !!(acct && acct.done), adminUntil: 0, rq: acct && acct.rq ? acct.rq : null, rn: acct && acct.rn ? acct.rn : 0, rcut: 0, prevPos: null, hits: 0, lastHit: 0, cine: 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, kmh: 0, vx: 0, vz: 0, arrest: null, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
     const others = [...this.players.values()].map(publicInfo);
     c.player = p; this.players.set(id, p);
     this.send(c, { t: 'welcome', id, slot, s: now(), players: others, props: this.propsSnapshot(), rn: this.race.msToNext(this.clock()), police: this.police.publicState() });
@@ -476,7 +478,37 @@ export class Room {
 
   // Peralatan admin: HANYA untuk akun yang sudah menyelesaikan misi, sedang berada DI DALAM garasi Pos Polisi, dan memasukkan kode admin yang benar.
   // Semua kegagalan dijawab sama ('invalid') supaya tidak membocorkan syarat mana yang kurang; percobaan dibatasi 5 per 10 menit per akun dan per IP.
+  // Panel admin (Ctrl+CapsLock di mana saja): masuk dengan kode admin -> sesi admin 15 menit -> kirim hadiah koin ke pemain online.
+  // Sesi dipegang SERVER (p.adminUntil); setiap hadiah diperiksa ulang di sini, jadi klien tanpa sesi tidak bisa memberi hadiah.
+  async onAdminPanel(c, p, m) {
+    const t = this.clock(), now = this.mono();
+    if (m.e === 'login') {
+      const bad = (reason) => this.send(c, { t: 'admin', e: 'login', ok: false, reason });
+      if (!this.admin || !this.admin.key.enabled || !p.userId) return bad('invalid');
+      if (!this.adminLimit.allow(`u${p.userId}`, t) || !this.adminLimit.allow(`ip${c.ip}`, t)) return bad('slow');
+      if (!this.admin.key.check(m.code)) { this.log(`admin: kode panel salah dari #${p.userId}`); return bad('invalid'); }
+      p.adminUntil = now + ADMIN_SESSION_MS;
+      this.log(`admin: sesi panel dibuka #${p.userId} "${p.name}"`);   // kode tidak dicatat
+      return this.send(c, { t: 'admin', e: 'login', ok: true });
+    }
+    if (m.e === 'gift') {
+      const bad = (reason) => this.send(c, { t: 'admin', e: 'gift', ok: false, reason });
+      if (!p.adminUntil || now > p.adminUntil) { p.adminUntil = 0; return bad('expired'); }
+      const amount = Number(m.amount), target = this.players.get(Number(m.to));
+      if (!Number.isSafeInteger(amount) || amount < 1 || amount > MAX_GIFT) return bad('amount');
+      if (!target || !target.userId || !this.credit) return bad('no_target');
+      let coins = null;
+      try { coins = await this.credit(target.userId, amount); } catch (e) { this.log(`[admin] gagal hadiah: ${e.message}`); }
+      if (coins == null) return bad('failed');
+      this.log(`admin: #${p.userId} "${p.name}" memberi ${amount} koin ke #${target.userId} "${target.name}"`);
+      this.send(target.conn, { t: 'coins', coins, delta: amount, why: 'gift' });
+      this.send(target.conn, { t: 'admin', e: 'gifted', amount });
+      return this.send(c, { t: 'admin', e: 'gift', ok: true, name: target.name, amount, coins });
+    }
+  }
+
   async onAdmin(c, p, m) {
+    if (m && (m.e === 'login' || m.e === 'gift')) return this.onAdminPanel(c, p, m);
     const fail = () => this.send(c, { t: 'admin', ok: false, reason: 'invalid' });
     if (!this.admin || !this.admin.key.enabled || !p.userId || !p.done || !p.last || !inGarage(p.last.x, p.last.z)) return fail();
     const t = this.clock();

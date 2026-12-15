@@ -53,7 +53,8 @@ export async function mutate(db, userId, fn) {
 export async function credit(db, userId, amount) {
   const n = Math.floor(amount);
   if (!(n > 0) || !Number.isSafeInteger(n)) return null;
-  const { rows } = await db.query('UPDATE profiles SET coins = coins + $2, total_earned = total_earned + $2, version = version + 1, updated_at = now() WHERE user_id = $1 RETURNING coins', [userId, n]);
+  // saldo dibatasi 1.000.000.000 (batas sistem; hadiah admin besar tidak boleh membuat angka melebihi itu)
+  const { rows } = await db.query('UPDATE profiles SET coins = LEAST(coins + $2, 1000000000), total_earned = total_earned + $2, version = version + 1, updated_at = now() WHERE user_id = $1 RETURNING coins', [userId, n]);
   return rows[0] ? Number(rows[0].coins) : null;
 }
 

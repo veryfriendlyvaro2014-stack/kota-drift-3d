@@ -247,3 +247,14 @@ test('misi perampok di DB: terima butuh Skin Polisi, hitung atomik, 10 -> ready,
     assert.equal((await profile.getProfile(s.db, u.id)).robber.stage, 'done');
   } finally { await s.stop(); }
 });
+
+test('credit: saldo dibatasi 1.000.000.000 (hadiah admin besar tidak melewati batas), total_earned tetap bertambah', opts, async () => {
+  const s = await setup();
+  try {
+    const u = await s.user();
+    assert.equal(await profile.credit(s.db, u.id, 999_999_950), 1_000_000_000, 'dibatasi');
+    assert.equal(await profile.credit(s.db, u.id, 500), 1_000_000_000, 'sudah penuh');
+    assert.equal((await profile.getProfile(s.db, u.id)).save.coins, 1_000_000_000);
+    const w = await s.user(); assert.equal(await profile.credit(s.db, w.id, 250), 350, 'normal tidak berubah');
+  } finally { await s.stop(); }
+});
