@@ -9,7 +9,7 @@ import { setUserColor } from './car/carModel.js';
 import { CAR_COLORS } from '../../shared/constants.js';
 import { account, onAccount, setColor, logout, resendVerification, hasLegacy, importLegacy } from './auth/account.js';
 import { garage } from './shop/shop.js';
-import { CARS } from '../../shared/cars.js';
+import { CARS, CAR_BY_ID } from '../../shared/cars.js';
 import { computeStats, estimateTopKmh } from '../../shared/shop.js';
 
 /* ---------- warna mobil (disimpan di akun) ---------- */
@@ -57,25 +57,26 @@ const goEl = $('go'), btn = $('car-btn'), msgEl = $('car-msg');
 let idx = Math.max(0, CARS.findIndex((c) => c.id === garage.carId)), ready = false;
 const top = (id) => estimateTopKmh(computeStats(garage.equipped, id));
 const acc = (id) => { const s = computeStats(garage.equipped, id); return (s.grip + s.steer) / 2; };
-const best = CARS[CARS.length - 1].id;
+const bestTop = () => Math.max(...CARS.map((c) => top(c.id))), bestAcc = () => Math.max(...CARS.map((c) => acc(c.id)));
 function updateGo() {
   if (!ready) return;
   const owned = garage.owns(CARS[idx].id);
   goEl.disabled = !owned;
-  goEl.textContent = owned ? 'MULAI MENGEMUDI' : 'BELI MOBIL INI DULU';
+  goEl.textContent = owned ? 'MULAI MENGEMUDI' : CARS[idx].reward ? 'MOBIL HADIAH MISI (BELUM DIDAPAT)' : 'BELI MOBIL INI DULU';
 }
 // skin polisi: muncul setelah misi selesai; berlaku untuk semua mobil
 const skinBtn = $('skin-btn');
 function renderSkin() {
   const own = garage.skins.includes('police');
   $('skin-row').classList.toggle('off', !own);
-  skinBtn.textContent = garage.skin === 'police' ? 'Skin Polisi: AKTIF (lepas)' : 'Pakai Skin Polisi';
-  skinBtn.className = garage.skin === 'police' ? 'use' : '';
+  const blocked = !!(CARS[idx].noSkin || CAR_BY_ID[garage.carId]?.noSkin);   // mis. Ferrari F40: tidak bisa berskin
+  skinBtn.disabled = blocked;
+  skinBtn.textContent = blocked ? 'Skin Polisi tidak bisa dipasang di mobil ini' : garage.skin === 'police' ? 'Skin Polisi: AKTIF (lepas)' : 'Pakai Skin Polisi';
+  skinBtn.className = !blocked && garage.skin === 'police' ? 'use' : '';
 }
 skinBtn.addEventListener('click', async () => {
   skinBtn.disabled = true;
   const r = await garage.setSkin(garage.skin === 'police' ? null : 'police');
-  skinBtn.disabled = false;
   if (!r.ok) msgEl.textContent = r.text;
   renderSkin();
 });
@@ -83,11 +84,12 @@ function renderCar() {
   renderSkin();
   const c = CARS[idx], owned = garage.owns(c.id), cur = garage.carId === c.id;
   $('car-name').textContent = c.name; $('car-count').textContent = `${idx + 1}/${CARS.length}`; $('car-desc').textContent = c.desc;
-  $('bar-speed').style.width = `${(top(c.id) / top(best)) * 100}%`; $('val-speed').textContent = `${top(c.id)} km/j`;
-  $('bar-acc').style.width = `${(acc(c.id) / acc(best)) * 100}%`; $('val-acc').textContent = `${Math.round(acc(c.id) * 100)}`;
+  $('bar-speed').style.width = `${(top(c.id) / bestTop()) * 100}%`; $('val-speed').textContent = `${top(c.id)} km/j`;
+  $('bar-acc').style.width = `${(acc(c.id) / bestAcc()) * 100}%`; $('val-acc').textContent = `${Math.round(acc(c.id) * 100)}`;
   $('lobbyCoins').textContent = fmt(garage.coins);
-  btn.disabled = cur; btn.className = owned ? 'use' : '';
-  btn.textContent = cur ? 'DIPAKAI' : owned ? 'PAKAI' : c.price ? `BELI 🪙 ${fmt(c.price)}` : 'PAKAI';
+  const locked = !owned && !!c.reward;   // mobil hadiah misi: tidak dijual
+  btn.disabled = cur || locked; btn.className = owned ? 'use' : '';
+  btn.textContent = cur ? 'DIPAKAI' : locked ? '🔒 HADIAH MISI' : owned ? 'PAKAI' : c.price ? `BELI 🪙 ${fmt(c.price)}` : 'PAKAI';
   updateGo();
 }
 function go(step) { idx = (idx + step + CARS.length) % CARS.length; msgEl.textContent = ''; garage.show(CARS[idx].id); renderCar(); }
@@ -96,6 +98,7 @@ $('car-next').addEventListener('click', () => go(1));
 let carBusy = false;
 btn.addEventListener('click', async () => {
   if (carBusy) return;
+  if (!garage.owns(CARS[idx].id) && CARS[idx].reward) return;   // hadiah misi tidak bisa dibeli
   carBusy = true; btn.disabled = true;
   const c = CARS[idx];
   if (!garage.owns(c.id)) {

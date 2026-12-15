@@ -8,3 +8,6 @@ Model diubah ukuran/orientasinya dan rodanya dipisah saat dimuat di game.
 Model jembatan diulang (modular) dan diskalakan; mobil polisi diskalakan dan rodanya dipisah saat dimuat.
 - officer.glb: "Male Officer" oleh J-Toastie - CC BY 3.0 (https://poly.pizza/m/ipEgtSYI8u, https://creativecommons.org/licenses/by/3.0/). Dipakai untuk NPC polisi dan (diwarnai gelap + topeng) perampok; animasi Idle/Walk/Sprint bawaan model.
 - prisoner.glb: "Prisoner" oleh J-Toastie - CC BY 3.0 (https://poly.pizza/m/5X70x024kR, https://creativecommons.org/licenses/by/3.0/)
+- genfemale.glb: "Generic Female" oleh J-Toastie - CC BY 3.0 (https://poly.pizza/m/qot6C6GS9U, https://creativecommons.org/licenses/by/3.0/)  [nenek; rambut diwarnai uban saat dimuat]
+- cat.glb: "Cat" oleh Quaternius - CC0 1.0 (https://poly.pizza/m/qKICY6xla2)  [kucing nenek]
+- f40.glb: "Ferrari F40" oleh PuKkBuMXDD - CC BY 3.0 (https://poly.pizza/m/RTwim9bhNd, https://creativecommons.org/licenses/by/3.0/)  [hadiah misi Nenek & Kucing]

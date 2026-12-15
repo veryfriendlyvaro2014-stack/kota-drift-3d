@@ -211,7 +211,7 @@ test('admin: adminGrant memberi semua mobil/part (termasuk bergerbang)/skin dan 
   try {
     const u = await s.user();
     const sv = await profile.adminGrant(s.db, u.id);
-    assert.equal(sv.coins, 1_000_000_000); assert.deepEqual([...sv.cars].sort(), ['coupe', 'gtr', 'kota', 'muscle']); assert.deepEqual(sv.skins, ['police']);
+    assert.equal(sv.coins, 1_000_000_000); assert.deepEqual([...sv.cars].sort(), ['coupe', 'f40', 'gtr', 'kota', 'muscle']); assert.deepEqual(sv.skins, ['police']);
     assert.ok(sv.owned.includes('ex-tank') && sv.unlocked.includes('ex-tank') && sv.owned.includes('en-3'));
     // koin tak terbatas: belanja besar & denda tidak mengurangi saldo (diisi ulang), dan sifat admin persisten
     await profile.credit(s.db, u.id, 5);
@@ -256,5 +256,41 @@ test('credit: saldo dibatasi 1.000.000.000 (hadiah admin besar tidak melewati ba
     assert.equal(await profile.credit(s.db, u.id, 500), 1_000_000_000, 'sudah penuh');
     assert.equal((await profile.getProfile(s.db, u.id)).save.coins, 1_000_000_000);
     const w = await s.user(); assert.equal(await profile.credit(s.db, w.id, 250), 350, 'normal tidak berubah');
+  } finally { await s.stop(); }
+});
+
+test('misi Nenek & Kucing di DB: butuh polisi+perampok selesai, tahap berurutan & atomik, F40 masuk garasi sekali, skin lepas saat pakai F40, tidak bisa dibeli', opts, async () => {
+  const s = await setup();
+  try {
+    const u = await s.user();
+    assert.equal(await profile.grannyAccept(s.db, u.id), null, 'misi polisi belum selesai');
+    await profile.completeQuest(s.db, u.id);
+    assert.equal(await profile.grannyAccept(s.db, u.id), null, 'misi perampok belum selesai');
+    await profile.robberAccept(s.db, u.id); for (let i = 0; i < 10; i++) await profile.robberCaught(s.db, u.id); await profile.robberClaim(s.db, u.id);
+    assert.equal(await profile.grannyFound(s.db, u.id), null, 'belum menerima misi');
+    assert.equal(await profile.grannyComplete(s.db, u.id), null, 'belum menerima misi');
+    assert.deepEqual(await profile.grannyAccept(s.db, u.id), { stage: 'search' });
+    assert.equal(await profile.grannyAccept(s.db, u.id), null, 'tidak bisa terima dua kali');
+    assert.equal((await u.call('GET', '/api/me')).json.granny.stage, 'search');
+    const t1 = s.tickets.redeem((await u.call('POST', '/api/ws-ticket')).json.ticket); assert.equal(t1.gq, 'search');
+    assert.equal(await profile.grannyComplete(s.db, u.id), null, 'harus menemukan kucing dulu (tahap chase)');
+    assert.equal((await profile.getProfile(s.db, u.id)).save.cars.includes('f40'), false);
+    const found = await Promise.all([profile.grannyFound(s.db, u.id), profile.grannyFound(s.db, u.id)]);
+    assert.equal(found.filter(Boolean).length, 1, 'ditemukan hanya sekali (atomik)');
+    const done = await Promise.all([profile.grannyComplete(s.db, u.id), profile.grannyComplete(s.db, u.id)]);
+    assert.equal(done.filter(Boolean).length, 1, 'hadiah hanya sekali (atomik)');
+    const r = done.find(Boolean); assert.equal(r.granny.stage, 'done'); assert.deepEqual(r.save.cars.filter((c) => c === 'f40'), ['f40']);
+    assert.equal((await profile.getProfile(s.db, u.id)).save.cars.filter((c) => c === 'f40').length, 1, 'tepat satu F40');
+    assert.equal(await profile.grannyFound(s.db, u.id), null); assert.equal(await profile.grannyComplete(s.db, u.id), null);
+    // API: F40 tidak bisa dibeli oleh yang belum punya; skin dilepas saat pakai F40 dan tidak bisa dipasang
+    const w = await s.user(); await profile.adminGrant(s.db, w.id);   // admin: koin penuh, semua mobil... uji dengan akun tanpa F40 di bawah
+    const x = await s.user(); await s.db.query('UPDATE profiles SET coins = 1000000 WHERE user_id = $1', [x.id]);
+    const buy = await x.call('POST', '/api/cars/buy', { id: 'f40' }); assert.equal(buy.status === 200, false, 'tidak bisa dibeli'); assert.equal((await profile.getProfile(s.db, x.id)).save.cars.includes('f40'), false);
+    assert.equal((await x.call('POST', '/api/cars/select', { id: 'f40' })).status === 200, false, 'belum punya');
+    const sk = await u.call('POST', '/api/skin', { skin: 'police' }); assert.equal(sk.status, 200); assert.equal(sk.json.save.skin, 'police');
+    const sel = await u.call('POST', '/api/cars/select', { id: 'f40' }); assert.equal(sel.status, 200); assert.equal(sel.json.save.car, 'f40'); assert.equal(sel.json.save.skin, null, 'skin dilepas');
+    const again = await u.call('POST', '/api/skin', { skin: 'police' }); assert.equal(again.status === 200, false, 'F40 tidak bisa berskin'); assert.equal((await profile.getProfile(s.db, u.id)).save.skin, null);
+    const t2 = s.tickets.redeem((await u.call('POST', '/api/ws-ticket')).json.ticket); assert.deepEqual([t2.car, t2.skin, t2.gq], ['f40', null, 'done']);
+    assert.ok((await profile.getProfile(s.db, w.id)).save.cars.includes('f40'), 'admin mendapat semua mobil');
   } finally { await s.stop(); }
 });

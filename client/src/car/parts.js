@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SLOTS } from '../../../shared/shop.js';
+import { CAR_BY_ID } from '../../../shared/cars.js';
 import { scaleTips } from './carModel.js';
 
 // Model visual suku cadang. Koordinat lokal grup mobil: depan = -X, belakang = +X, atas = +Y.
@@ -95,6 +96,7 @@ const group = new WeakMap();   // car -> THREE.Group part yang terpasang
 
 // Pasang loadout ({slot: idPart|null}) ke mobil. Mesh part lama dibuang, part bawaan yang tergantikan disembunyikan.
 export function setCarParts(car, loadout) {
+  if (CAR_BY_ID[car.carId]?.cleanParts) loadout = {};   // mobil bertampilan bersih (Ferrari F40): part hanya mengubah performa, tidak ada perubahan visual
   const old = group.get(car);
   if (old) { car.body.remove(old); old.traverse((m) => { if (m.isMesh) m.geometry.dispose(); }); }   // material dibagi: tidak di-dispose
   const g = new THREE.Group(); g.name = 'parts';

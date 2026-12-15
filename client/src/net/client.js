@@ -99,7 +99,7 @@ function onJson(m) {
       gotPong = true;
       return;
     }
-    case 'join': case 'leave': case 'own': case 'pings': case 'race': case 'unlock': case 'coins': case 'police': case 'admin': case 'robber':
+    case 'join': case 'leave': case 'own': case 'pings': case 'race': case 'unlock': case 'coins': case 'police': case 'admin': case 'robber': case 'granny':
       emit(m.t, m);
   }
 }

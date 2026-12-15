@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { $ } from '../core/util.js';
 import { game } from '../core/game.js';
 import { chassis, car, placeCar, fwdW } from '../car/localCar.js';
-import { createHuman, faceYaw } from '../npc/human.js';
+import { createHuman, faceYaw, makeGranny, makeCat } from '../npc/human.js';
 import { createCarVisual, disposeCarVisual, updateSiren } from '../car/carModel.js';
 import { poseWheels } from '../car/remoteCar.js';
 import { setJailDoor, breakDoor, doorIsSolid } from '../world/harbor.js';
@@ -12,6 +12,8 @@ import { explode, updateExplosion, clearExplosion } from '../fx/explosion.js';
 import { sirenLevel, thudSound } from '../audio.js';
 import { BRIDGE, STATION, QUEST } from '../../../shared/bridge.js';
 import { ROBBER } from '../../../shared/robber.js';
+import { GRANNY } from '../../../shared/granny.js';
+import { CAR_BY_ID } from '../../../shared/cars.js';
 import { setServerSave } from '../shop/shop.js';
 import { onSceneEnd } from './hooks.js';
 
@@ -47,11 +49,14 @@ function end() {
   const kind = S.kind, m = S.m; S.kind = null;
   for (const c of S.cops) disposeCarVisual(c);
   S.cops = []; clearExplosion(); sirenLevel(0);
+  if (S.cat) { S.cat.dispose(); S.cat = null; } if (S.gran) { S.gran.dispose(); S.gran = null; } 
+  $('subtitle').classList.remove('on');
   if (S.rob) { S.rob.dispose(); S.rob = null; } if (S.off) { S.off.dispose(); S.off = null; } if (S.pc) { disposeCarVisual(S.pc); S.pc = null; }
   game.scripted = false; game.frozen = false; game.cine = null; html.classList.remove('cinematic');
   $('missionText').classList.remove('on'); $('fade').classList.remove('on');
   if (kind === 'exit') { setJailDoor(false); if (m) placeCar(m.x, m.z, m.yaw || 0); }
   if (kind === 'complete' && m && m.save) setServerSave(m.save);
+  if (kind === 'final' && m && m.save) setServerSave(m.save);   // mobil hadiah masuk garasi
   onSceneEnd(kind, m);
 }
 
@@ -212,8 +217,115 @@ function updateCatch(rdt, camera) {
   if (rt > CATCH_MS / 1000) end();
 }
 
+/* ---------------- 4. kucing nenek bangun & kabur ---------------- */
+const rotY = (dx, dz) => Math.atan2(dx, dz);   // model menghadap +Z
+export function startWake(m) {
+  if (S.kind) return;
+  const cat = makeCat();
+  if (!cat) return;   // model belum termuat: lewati sinematik (server tetap mencatat tahapnya)
+  const ms = (m && m.ms) || GRANNY.WAKE_MS;
+  S.m = m; begin('wake', ms); S.ms = ms; S.rt = 0;
+  chassis.velocity.set(0, 0, 0); chassis.angularVelocity.set(0, 0, 0);
+  const home = new THREE.Vector3(GRANNY.CAT1.x, 0, GRANNY.CAT1.z);
+  const u = new THREE.Vector3(chassis.position.x - home.x, 0, chassis.position.z - home.z); if (u.lengthSq() < 1) u.set(1, 0, 0); u.normalize();
+  S.cat = cat; S.home = home; S.u = u; S.side = new THREE.Vector3(-u.z, 0, u.x); S.cpos = home.clone();
+  cat.root.position.copy(home); cat.root.rotation.y = rotY(u.x, u.z) + 0.5; cat.play('idle');
+  $('missionText').querySelector('h1').textContent = 'KUCING KABUR!';
+  $('missionSub').textContent = 'Cari lagi — dia biasa main di gedung Pos Polisi, Pulau Polisi.'; $('missionReward').innerHTML = '';
+  S.textOn = false; S.vel = 0;
+}
+function updateWake(rdt, camera) {
+  S.rt += rdt; const rt = S.rt, { cat, home, u, side } = S;
+  // 0-2,3 tidur | 2,3-3,2 terbangun & melompat kaget | 3,2+ lari menjauh dari mobil
+  if (rt < 2.3) { cat.play('idle'); cat.root.position.copy(home); }
+  else if (rt < 3.2) {
+    const k = (rt - 2.3) / 0.9; cat.root.position.set(home.x, Math.sin(k * Math.PI) * 0.55, home.z);
+    cat.root.rotation.y = rotY(u.x, u.z) + (1 - k) * 0.5; cat.play('jump_start', 0.1);
+  } else {
+    S.vel = Math.min(9.5, S.vel + rdt * 11);
+    S.cpos.addScaledVector(u, -S.vel * rdt);
+    if (rt < 3.25) S.cpos.copy(home);
+    cat.root.position.set(S.cpos.x, 0, S.cpos.z); cat.root.rotation.y = rotY(-u.x, -u.z); cat.play('run', 0.1, 1.2);
+  }
+  if (rt > 7.2) cat.root.visible = false;
+  cat.update(rdt);
+  if (!S.textOn && rt > 3.4) { S.textOn = true; $('missionText').classList.add('on'); }
+  if (rt > S.ms / 1000 - 0.9 && !S.fade) { S.fade = true; $('fade').classList.add('on'); }
+  // kamera: dekat kucing dari sisi mobil, lalu mengikuti kucing berlari
+  const c = cat.root.position;
+  if (rt < 3.2) { camera.position.set(home.x + u.x * (4.6 - rt * 0.3) + side.x * 1.6, 0.95, home.z + u.z * (4.6 - rt * 0.3) + side.z * 1.6); camera.lookAt(c.x, 0.4 + Math.min(0.4, c.y), c.z); camera.fov = 42; }
+  else { camera.position.set(c.x + u.x * 5 + side.x * 2.6, 1.5, c.z + u.z * 5 + side.z * 2.6); camera.lookAt(c.x - u.x * 2, 0.5, c.z - u.z * 2); camera.fov = 50; }
+  camera.updateProjectionMatrix();
+  if (rt > S.ms / 1000) end();
+}
+
+/* ---------------- 5. nenek mengejar kucing + hadiah mobil ---------------- */
+// Kucing di depan Pos Polisi terkejut & kabur; nenek berlari mengejarnya, lalu kembali dan berterima kasih lewat tulisan; mobil F40 didapat.
+export function startFinal(m) {
+  if (S.kind) return;
+  const cat = makeCat(), gran = makeGranny();
+  if (!cat || !gran) { cat?.dispose(); gran?.dispose(); if (m && m.save) setServerSave(m.save); return; }
+  const ms = (m && m.ms) || GRANNY.FINAL_MS;
+  S.m = m; begin('final', ms); S.ms = ms; S.rt = 0;
+  chassis.velocity.set(0, 0, 0); chassis.angularVelocity.set(0, 0, 0);
+  const home = new THREE.Vector3(GRANNY.CAT2.x, 0, GRANNY.CAT2.z);
+  const carP = new THREE.Vector3(chassis.position.x, 0, chassis.position.z);
+  const v = carP.clone().sub(home); if (v.lengthSq() < 4) v.set(0, 0, 4);
+  S.cat = cat; S.gran = gran; S.home = home; S.carP = carP; S.vc = v.clone().normalize();
+  S.dir = new THREE.Vector3(1, 0, 0);                                   // kucing kabur menyusuri depan gedung ke timur
+  S.gStart = home.clone().add(new THREE.Vector3(-26, 0, 9));             // nenek datang berlari dari barat
+  S.gMeet = home.clone().add(new THREE.Vector3(-2.2, 0, 1.2));
+  const f = new THREE.Vector3(fwdW.x, 0, fwdW.z); if (!Number.isFinite(f.x) || f.lengthSq() < 0.5) f.set(-1, 0, 0); f.normalize();
+  S.f = f; S.side = new THREE.Vector3(-f.z, 0, f.x);
+  S.gBack = carP.clone().addScaledVector(f, 8.5).addScaledVector(S.side, 4.2).setY(0);   // berdiri di depan mobil, di luar sorot lampu (malam), menghadap mobil
+  S.gFar = home.clone().addScaledVector(S.dir, 34);
+  cat.root.position.copy(home); cat.play('idle'); gran.root.position.copy(S.gStart); gran.play('sprint');
+  $('missionText').querySelector('h1').textContent = 'MOBIL BARU!';
+  $('missionSub').textContent = `${(CAR_BY_ID[(m && m.car) || GRANNY.REWARD_CAR] || { name: 'Ferrari F40' }).name} sudah ada di garasimu`; $('missionReward').innerHTML = '';
+  const sub = $('subtitle'); sub.querySelector('b').textContent = '👵 Nenek';
+  sub.querySelector('span').textContent = '“Makasi ya untuk balas budi ini, sudah ku siapkan mobil baru gratis untuk mu”';
+  S.textOn = false; S.subOn = false; S.vel = 0; S.cpos = home.clone(); S.gpos = S.gStart.clone();
+}
+function updateFinal(rdt, camera) {
+  S.rt += rdt; const rt = S.rt, { cat, gran, home } = S;
+  const lerpP = (a, b, k) => a.clone().lerp(b, Math.min(1, Math.max(0, k)));
+  // 0-3,0: nenek berlari mendekati kucing | 3,0-8,2: kucing kabur ke timur, nenek mengejar | 8,2-11,4: nenek kembali jalan ke mobil | 11,4+: bicara
+  if (rt < 3.0) {
+    S.gpos = lerpP(S.gStart, S.gMeet, ease(rt / 3.0)); gran.root.position.copy(S.gpos); gran.root.rotation.y = rotY(S.gMeet.x - S.gStart.x, S.gMeet.z - S.gStart.z); gran.play('sprint', 0.15, 0.9);
+    S.cpos.copy(home); cat.root.position.copy(home); cat.root.rotation.y = rotY(S.gStart.x - home.x, S.gStart.z - home.z); cat.play(rt > 2.0 ? 'jump_start' : 'idle', 0.1);
+  } else if (rt < 8.2) {
+    const k = rt - 3.0; S.vel = Math.min(9.5, S.vel + rdt * 14);
+    S.cpos.addScaledVector(S.dir, S.vel * rdt); cat.root.position.set(S.cpos.x, 0, S.cpos.z); cat.root.rotation.y = rotY(S.dir.x, S.dir.z); cat.play('run', 0.1, 1.2);
+    const gp = S.gpos.clone(); const to = S.cpos.clone().sub(gp), L = to.length();
+    if (L > 4) { to.multiplyScalar(1 / L); gp.addScaledVector(to, Math.min(6.8, 2 + k * 3) * rdt); S.gpos.copy(gp); }
+    gran.root.position.copy(S.gpos); gran.root.rotation.y = rotY(S.dir.x, S.dir.z); gran.play('sprint', 0.15, 0.85);
+    if (S.cpos.x > S.gFar.x) { cat.root.visible = false; }
+  } else if (rt < 11.4) {
+    cat.root.visible = false;
+    const k = (rt - 8.2) / 3.2; if (rt < 8.25) S.gBack0 = S.gpos.clone();
+    S.gpos = lerpP(S.gBack0 || S.gpos, S.gBack, ease(k)); gran.root.position.copy(S.gpos);
+    gran.root.rotation.y = rotY(S.gBack.x - (S.gBack0 || S.gpos).x, S.gBack.z - (S.gBack0 || S.gpos).z); gran.play(k < 0.95 ? 'walk' : 'idle', 0.2, 0.7);
+  } else {
+    gran.root.position.copy(S.gBack); gran.root.rotation.y = rotY(S.carP.x - S.gBack.x, S.carP.z - S.gBack.z); gran.play('idle', 0.3);
+    if (!S.subOn) { S.subOn = true; $('subtitle').classList.add('on'); }
+  }
+  if (!S.textOn && rt > 14.2) { S.textOn = true; $('missionText').classList.add('on'); }
+  if (rt > S.ms / 1000 - 1.0 && !S.fade) { S.fade = true; $('fade').classList.add('on'); }
+  cat.update(rdt); gran.update(rdt);
+  // kamera
+  const gp = gran.root.position, cp = cat.root.position;
+  if (rt < 3.0) { camera.position.set(home.x - 3.5, 1.3, home.z + 9); camera.lookAt((home.x + gp.x) / 2 + 1, 0.8, (home.z + gp.z) / 2); camera.fov = 46; }
+  else if (rt < 8.2) { camera.position.set((cp.x + gp.x) / 2 - 4, 1.6, (cp.z + gp.z) / 2 + 12); camera.lookAt((cp.x + gp.x) / 2 + 2, 0.9, (cp.z + gp.z) / 2); camera.fov = 52; }
+  else if (rt < 11.4) { camera.position.set(S.carP.x + S.f.x * 3.2 - S.side.x * 1.2, 1.6, S.carP.z + S.f.z * 3.2 - S.side.z * 1.2); camera.lookAt(gp.x, 1.0, gp.z); camera.fov = 50; }
+  else { camera.position.set(S.carP.x + S.f.x * 3.2 - S.side.x * 1.2, 1.5, S.carP.z + S.f.z * 3.2 - S.side.z * 1.2); camera.lookAt(gp.x, 1.0, gp.z); camera.fov = 40; }
+  camera.updateProjectionMatrix();
+  if (rt > S.ms / 1000) end();
+}
+
 export function updateScene(dt, camera) {
   if (!S.kind) return;
+  if (S.kind === 'wake') { updateWake(dt, camera); return; }
+  if (S.kind === 'final') { updateFinal(dt, camera); return; }
   if (S.kind === 'exit') { S.t += dt; updateExit(dt, camera); }
   else if (S.kind === 'catch') updateCatch(dt, camera);
   else updateComplete(dt, camera);
