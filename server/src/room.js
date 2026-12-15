@@ -7,7 +7,9 @@ import {
 } from '../../shared/constants.js';
 import { CAR_BY_ID, DEFAULT_CAR } from '../../shared/cars.js';
 import { createEarner, earn } from '../../shared/shop.js';
+import { ROBBER, nearNpc } from '../../shared/robber.js';
 import { PoliceDirector } from './police.js';
+import { RobberDirector } from './robbers.js';
 import { POLICE, STATION, QUEST, inBounds, inChaseZone, nearDoor, inGarage } from '../../shared/bridge.js';
 
 const MAX_CONNECTIONS = 40;          // termasuk yang masih di menu (belum hello)
@@ -30,9 +32,11 @@ export function cleanName(name, id) {
 
 export class Room {
   // requireAuth: hello wajib membawa tiket (lihat auth/tickets.js); credit(userId, koin) -> Promise<saldo|null> menyimpan koin ke akun
-  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '', mono = now, wall = Date.now, tickets = null, requireAuth = false, credit = null, quest = null, admin = null } = {}) {
+  constructor({ log = console.log, timers = true, clock = Date.now, unlock = '', mono = now, wall = Date.now, tickets = null, requireAuth = false, credit = null, quest = null, admin = null, robber = null } = {}) {
     this.log = log;
     this.police = new PoliceDirector(); this.policeAt = 0;
+    this.robbers = new RobberDirector(); this.robberAt = 0;
+    this.robberSvc = robber;   // layanan misi perampok di DB; null = hanya di memori (tes/legacy)
     this.admin = admin ? { key: admin.key instanceof AdminKey ? admin.key : new AdminKey(admin.code), grant: admin.grant } : null;   // peralatan admin (kode di env VPS)
     this.adminLimit = new AttemptLimiter({ max: 5, windowMs: 10 * 60 * 1000 });
     this.quest = quest;   // layanan misi (tahap, denda, hadiah) di DB; null = hanya di memori (tes/legacy)
@@ -100,6 +104,7 @@ export class Room {
       case 'race-join': if (c.player) this.runRace(this.race.join(c.player.id, this.clock(), c.player.name)); return;
       case 'police': if (c.player) this.onPolice(c.player, m); return;
       case 'admin': if (c.player) this.onAdmin(c, c.player, m); return;
+      case 'robber': if (c.player) this.onRobber(c.player, m); return;
       case 'claim': if (c.player) this.claim(c.player, m.ids); return;
       case 'release': if (c.player) this.release(c.player, m.ids); return;
     }
@@ -122,13 +127,14 @@ export class Room {
     const src = acct || m;   // akun: nama/warna/mobil dari server (tidak bisa dipalsukan klien); legacy: dari pesan hello
     const color = Number.isInteger(src.color) && src.color >= 0 && src.color < CAR_COLORS.length ? src.color : slot % CAR_COLORS.length;
     const car = typeof src.car === 'string' && CAR_BY_ID[src.car] ? src.car : DEFAULT_CAR;   // id tak dikenal -> mobil awal (kosmetik saja)
-    const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, skin: src.skin === 'police' ? 'police' : null, quest: acct && (acct.stage === 'jail' || acct.stage === 'escape') ? acct.stage : null, done: !!(acct && acct.done), hits: 0, lastHit: 0, cine: 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, kmh: 0, vx: 0, vz: 0, arrest: null, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
+    const p = { id, slot, conn: c, name: cleanName(src.name, id), color, car, userId: acct ? acct.userId : 0, skin: src.skin === 'police' ? 'police' : null, quest: acct && (acct.stage === 'jail' || acct.stage === 'escape') ? acct.stage : null, done: !!(acct && acct.done), rq: acct && acct.rq ? acct.rq : null, rn: acct && acct.rn ? acct.rn : 0, rcut: 0, prevPos: null, hits: 0, lastHit: 0, cine: 0, earner: createEarner(), wallet: { coins: 0, total: 0 }, pending: 0, eA: 0, eX: 0, eZ: 0, kmh: 0, vx: 0, vz: 0, arrest: null, bytes: null, t: 0, last: null, lastAt: 0, bad: 0, rtt: 0 };
     const others = [...this.players.values()].map(publicInfo);
     c.player = p; this.players.set(id, p);
     this.send(c, { t: 'welcome', id, slot, s: now(), players: others, props: this.propsSnapshot(), rn: this.race.msToNext(this.clock()), police: this.police.publicState() });
     this.broadcast({ t: 'join', p: publicInfo(p) }, p);
     this.broadcastLobby();
     if (p.quest) this.resume(p);
+    if (p.done) this.send(c, { t: 'robber', e: 'state', stage: p.rq, n: p.rn, need: ROBBER.NEED });
     this.log(`join #${id} "${p.name}" slot ${slot} dari ${c.ip} (${this.players.size}/${MAX_PLAYERS})`);
   }
 
@@ -179,6 +185,7 @@ export class Room {
     if (tele) { p.tp = 0; p.eA = 0; }   // teleport balapan: ukuran kecepatan dimulai ulang
     p.bad = 0;
     p.bytes = new Uint8Array(data.subarray(1, 1 + CAR_BYTES));
+    p.prevPos = p.last;
     p.t = t; p.last = { x: s.x, y: s.y, z: s.z }; p.lastAt = t; p.lastV = Math.hypot(s.vx, s.vy, s.vz);
     this.trackMotion(p, s, t);
     this.runRace(this.race.position(p.id, s.x, s.z, this.clock()));
@@ -321,6 +328,7 @@ export class Room {
   tick() {
     this.runRace(this.race.update(this.clock(), this.players));
     this.tickPolice();
+    this.tickRobbers();
     const mt = this.mono();
     if (this.credit && mt - this.lastFlush >= 5000) { this.lastFlush = mt; for (const p of this.players.values()) this.flushEarnings(p); }
     if (!this.players.size) { this.dirtyProps.clear(); return; }
@@ -328,6 +336,7 @@ export class Room {
     for (const p of this.players.values()) if (p.bytes) cars.push({ id: p.id, t: p.t, bytes: p.bytes });
     const pt = this.mono(), pdv = new DataView(new ArrayBuffer(CAR_BYTES)), ps = {};
     for (const c of this.police.active()) { this.police.carState(c, ps); writeCar(pdv, 0, ps); cars.push({ id: c.id, t: pt, bytes: new Uint8Array(pdv.buffer.slice(0)) }); }   // polisi ikut snapshot seperti pemain (id 250-253)
+    for (const r of this.robbers.active()) { this.robbers.state(r, ps); writeCar(pdv, 0, ps); cars.push({ id: r.id, t: pt, bytes: new Uint8Array(pdv.buffer.slice(0)) }); }   // perampok juga (id 240-244): klien menampilkannya sebagai manusia
     for (const id of this.dirtyProps) { const pr = this.props.get(id); if (pr && pr.bytes) props.push({ t: pr.t, bytes: pr.bytes }); }
     this.dirtyProps.clear();
     if (!cars.length && !props.length) return;
@@ -335,6 +344,62 @@ export class Room {
     for (const p of this.players.values()) {
       const ws = p.conn.ws;
       if (ws.readyState === 1 && ws.bufferedAmount < MAX_BUFFERED) ws.send(buf);
+    }
+  }
+
+  /* ---------- misi Tangkap Perampok ---------- */
+  // Perampok hanya muncul bila ada pemain bermisi aktif (rq 'active'); semua pemain melihatnya (snapshot id 240-244), tetapi hanya pemain
+  // bermisi aktif yang bisa menangkap dengan MENABRAKNYA (jalur gerak mobil diperiksa agar tidak melompati perampok pada kecepatan tinggi).
+  tickRobbers() {
+    const t = this.mono(), dt = this.robberAt ? Math.min(0.2, (t - this.robberAt) / 1000) : 0.05;
+    this.robberAt = t;
+    const hunters = [];
+    for (const p of this.players.values()) if (p.rq === 'active' && p.last && !p.arrest && !p.quest) hunters.push({ id: p.id, x: p.last.x, z: p.last.z });
+    this.robbers.update(dt, t, hunters);
+    for (const p of this.players.values()) {
+      if (p.rq !== 'active' || !p.last || !p.prevPos || p.arrest || p.quest || t < p.rcut) continue;
+      if (Math.max(p.kmh, p.lastV * 3.6) < ROBBER.CATCH_MIN_KMH) continue;
+      const r = this.robbers.catchBy(p.prevPos, p.last);
+      if (r) this.catchRobber(p, r);
+    }
+  }
+
+  async catchRobber(p, r) {
+    const pose = { x: r.x, z: r.z, yaw: r.yaw, speed: r.speed };
+    this.robbers.remove(r);
+    p.rcut = this.mono() + ROBBER.CUT_MS;
+    this.flushEarnings(p);
+    let st = null;
+    if (this.robberSvc && p.userId) { try { st = await this.robberSvc.caught(p.userId); } catch (e) { this.log(`[perampok] gagal simpan #${p.userId}: ${e.message}`); } }
+    else { p.rn++; st = { stage: p.rn >= ROBBER.NEED ? 'ready' : 'active', n: p.rn }; }   // tanpa DB: hanya di memori
+    if (!st) return;
+    p.rq = st.stage; p.rn = st.n;
+    this.send(p.conn, { t: 'robber', e: 'caught', n: st.n, need: ROBBER.NEED, ready: st.stage === 'ready', ...pose });
+    this.log(`perampok: ${p.name} menangkap (${st.n}/${ROBBER.NEED})`);
+  }
+
+  // terima misi / ambil hadiah: hanya dekat NPC polisi dan hanya setelah misi polisi selesai
+  async onRobber(p, m) {
+    const deny = () => this.send(p.conn, { t: 'robber', e: 'deny' });
+    if (!p.done || !p.last || !nearNpc(p.last.x, p.last.z, 3)) return deny();
+    if (m.e === 'accept') {
+      if (p.rq) return deny();
+      let st = null;
+      if (this.robberSvc && p.userId) { try { st = await this.robberSvc.accept(p.userId); } catch (e) { this.log(`[perampok] gagal terima #${p.userId}: ${e.message}`); } } else st = { stage: 'active', n: 0 };
+      if (!st) return deny();
+      p.rq = st.stage; p.rn = st.n;
+      this.send(p.conn, { t: 'robber', e: 'state', stage: p.rq, n: p.rn, need: ROBBER.NEED });
+      this.log(`perampok: ${p.name} menerima misi`);
+    } else if (m.e === 'claim') {
+      if (p.rq !== 'ready') return deny();
+      let res = null;
+      if (this.robberSvc && p.userId) { try { res = await this.robberSvc.claim(p.userId); } catch (e) { this.log(`[perampok] gagal klaim #${p.userId}: ${e.message}`); } } else res = { coins: ROBBER.REWARD_COINS, robber: { stage: 'done', n: p.rn } };
+      if (!res) return deny();
+      p.rq = res.robber.stage;
+      this.send(p.conn, { t: 'coins', coins: res.coins, delta: ROBBER.REWARD_COINS, why: 'robber' });
+      this.send(p.conn, { t: 'robber', e: 'state', stage: p.rq, n: res.robber.n, need: ROBBER.NEED, reward: ROBBER.REWARD_COINS });
+      this.broadcast({ t: 'police', e: 'robber-done', id: p.id, name: p.name }, p);
+      this.log(`perampok: ${p.name} mengambil hadiah`);
     }
   }
 

@@ -27,6 +27,8 @@ import { net, on } from './net/client.js';
 import { getProfile, lobbyReady, leaveLobby } from './lobby.js';
 import { runFlow } from './auth/ui.js';
 import './police/admin.js';
+import { updateRobbers } from './npc/robbers.js';
+import { updateOfficer } from './npc/officer.js';
 
 addEventListener('keydown', (e) => {
   if (typing(e)) return;
@@ -43,7 +45,7 @@ function frame(now) {
   fpsNow = Math.round(fpsNow * 0.9 + (1 / Math.max(dt, 0.001)) * 0.1);
   updateTimeOfDay();
   drive(dt);
-  updateNet(dt); updatePolice(dt); updateHarbor(dt, now / 1000);
+  updateNet(dt); updatePolice(dt); updateRobbers(dt); updateOfficer(dt); updateHarbor(dt, now / 1000);
   // Kecepatan tinggi (Knalpot Tank ~278 m/s = 4,6 m per langkah 1/60 dtk) bisa menembus dinding setebal 2 m:
   // makin cepat, langkah fisika makin kecil (CPU hanya naik saat benar-benar ngebut)
   streamStatics(chassis.position.x, chassis.position.z);   // hanya benda statis di sekitar mobil yang aktif di fisika
