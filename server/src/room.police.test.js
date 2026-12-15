@@ -157,7 +157,7 @@ function setupQuest(info, n = 1, adminCode = 'KODE-ADMIN-UJI') {
     claim: async (u) => { calls.rClaim = (calls.rClaim || 0) + 1; return { coins: 4000, robber: { stage: 'done', n: ROBBER.NEED } }; },
   };
   const admin = { code: adminCode, grant: async (u) => { calls.admin = (calls.admin || 0) + 1; return { coins: 1000000000, cars: ['kota', 'coupe', 'muscle', 'gtr'], skins: ['police'] }; } };
-  const room = new Room({ log: () => {}, timers: false, mono: () => mono, wall: () => mono, tickets, requireAuth: true, quest, admin, robber });
+  const room = new Room({ log: () => {}, timers: false, mono: () => mono, wall: () => mono, tickets, requireAuth: true, quest, admin, robber, credit: async (u, n) => { (calls.credit = calls.credit || []).push([u, n]); return 5000 + n; } });
   const ws = new FakeWs(); room.connect(ws, 'ip0');
   ws.msg({ t: 'hello', v: PROTOCOL_VERSION, ticket: tickets.issue({ userId: 7, name: 'Q', color: 0, car: 'kota', skin: null, stage: null, done: false, ...info }) });
   const others = [];
@@ -350,4 +350,43 @@ test('perampok: 10 tertangkap -> siap diklaim; hadiah hanya dekat NPC, hanya sek
   const M = setupQuest({ done: true, rq: null }); M.p.last = { x: ROBBER.NPC.x, y: 0.5, z: ROBBER.NPC.z };
   await M.room.onRobber(M.p, { e: 'accept' }); assert.equal(M.calls.rAccept, 1); assert.equal(M.p.rq, 'active');
   await M.room.onRobber(M.p, { e: 'accept' }); assert.equal(M.calls.rAccept, 1, 'tidak bisa terima dua kali');
+});
+
+
+/* ---------------- panel admin: hadiah koin ke pemain online ---------------- */
+const adminMsg = async (S, m) => { const c = [...S.room.conns][0]; S.ws.sent.length = 0; await S.room.onAdmin(c, S.p, m); await flush(); return S.ws.json('admin').at(-1); };
+const idOf = (S) => S.p.id;
+
+test('panel admin: login dengan kode benar membuka sesi; kode salah/tanpa akun ditolak; dibatasi 5 percobaan', async () => {
+  const S = setupQuest({}, 2);
+  assert.deepEqual(await adminMsg(S, { e: 'login', code: 'salah' }), { t: 'admin', e: 'login', ok: false, reason: 'invalid' });
+  assert.equal(S.p.adminUntil, 0);
+  assert.deepEqual(await adminMsg(S, { e: 'login', code: 'KODE-ADMIN-UJI' }), { t: 'admin', e: 'login', ok: true });   // di mana saja: tidak perlu selesai misi / di garasi
+  assert.ok(S.p.adminUntil > S.now());
+  const F = setupQuest({}, 1, ''); assert.equal((await adminMsg(F, { e: 'login', code: '' })).reason, 'invalid', 'fitur mati tanpa ADMIN_CODE');
+  const L = setupQuest({}); for (let i = 0; i < 5; i++) await adminMsg(L, { e: 'login', code: 'x' + i });
+  assert.equal((await adminMsg(L, { e: 'login', code: 'KODE-ADMIN-UJI' })).reason, 'slow');
+});
+
+test('panel admin: hadiah koin ke pemain online (berapa pun 1..1 miliar); tanpa sesi / kedaluwarsa / jumlah tidak valid / target offline ditolak', async () => {
+  const S = setupQuest({}, 2);
+  const [other] = S.others; const target = [...S.room.players.values()][1];
+  assert.equal((await adminMsg(S, { e: 'gift', to: target.id, amount: 777 })).reason, 'expired', 'tanpa sesi admin');
+  await adminMsg(S, { e: 'login', code: 'KODE-ADMIN-UJI' });
+  const ok = await adminMsg(S, { e: 'gift', to: target.id, amount: 777 });
+  assert.deepEqual([ok.ok, ok.amount, ok.name], [true, 777, target.name]);
+  assert.deepEqual(S.calls.credit.filter((c) => c[1] === 777), [[target.userId, 777]]);
+  assert.equal(other.json('coins').find((m) => m.why === 'gift').delta, 777, 'penerima mendapat koin');
+  assert.equal(other.json('admin').find((m) => m.e === 'gifted').amount, 777);
+  assert.ok(!other.json('admin').some((m) => m.e === 'login'), 'penerima tidak melihat pesan admin lain');
+  // jumlah besar (terserah admin) sampai batas sistem
+  assert.equal((await adminMsg(S, { e: 'gift', to: target.id, amount: 1_000_000_000 })).ok, true);
+  for (const bad of [0, -5, 1.5, 1_000_000_001, 'abc', null, Infinity, NaN, { x: 1 }]) assert.equal((await adminMsg(S, { e: 'gift', to: target.id, amount: bad })).reason, 'amount', String(bad));
+  assert.equal((await adminMsg(S, { e: 'gift', to: 250, amount: 5 })).reason, 'no_target', 'bukan pemain online');
+  assert.equal((await adminMsg(S, { e: 'gift', to: 'x', amount: 5 })).reason, 'no_target');
+  // sesi kedaluwarsa
+  S.adv(16 * 60 * 1000); assert.equal((await adminMsg(S, { e: 'gift', to: target.id, amount: 5 })).reason, 'expired');
+  // pemain biasa (bukan admin) tidak bisa memberi hadiah walau mengirim pesan yang sama
+  const N = setupQuest({}, 2); const t2 = [...N.room.players.values()][1];
+  assert.equal((await adminMsg(N, { e: 'gift', to: t2.id, amount: 100 })).reason, 'expired'); assert.ok(!(N.calls.credit || []).some((c) => c[1] === 100));
 });
