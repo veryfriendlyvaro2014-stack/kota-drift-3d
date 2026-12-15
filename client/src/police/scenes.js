@@ -137,7 +137,7 @@ function updateComplete(rdt, camera) {
 const CATCH_MS = 9500;
 export function startCatch(m) {
   if (S.kind) return;
-  const rob = createHuman({ tint: 0x2c2c30, mask: true }), off = createHuman();
+  const rob = createHuman({ model: 'prisoner' }), off = createHuman();
   if (!rob || !off) { rob?.dispose(); off?.dispose(); return; }   // model manusia belum termuat: lewati sinematik
   S.m = m; begin('catch', CATCH_MS);
   game.scripted = false;   // mobil pemain tetap mengikuti fisika (berhenti di tempat tabrakan)
