@@ -390,3 +390,13 @@ test('panel admin: hadiah koin ke pemain online (berapa pun 1..1 miliar); tanpa 
   const N = setupQuest({}, 2); const t2 = [...N.room.players.values()][1];
   assert.equal((await adminMsg(N, { e: 'gift', to: t2.id, amount: 100 })).reason, 'expired'); assert.ok(!(N.calls.credit || []).some((c) => c[1] === 100));
 });
+
+test('sinkron waktu: welcome & pong membawa jam dinding SERVER (w) supaya siklus pagi/siang/malam sama di semua pemain', () => {
+  const S = setupQuest({});
+  const t0 = Date.now();
+  const w = S.ws.json('welcome')[0].w;
+  assert.ok(w >= t0 - 5000 && w <= Date.now() + 5, 'welcome.w = Date.now() server');
+  S.ws.msg({ t: 'ping', c: 1 });
+  const pong = S.ws.json('pong').at(-1);
+  assert.ok(Math.abs(pong.w - Date.now()) < 2000, 'pong.w = Date.now() server');
+});

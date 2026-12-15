@@ -10,7 +10,7 @@ export const net = {
   status: 'connecting',   // connecting | online | offline
   joined: false, id: 0,
   online: 0, max: 0,
-  rtt: 0, offset: 0,      // offset: waktu server − performance.now()
+  rtt: 0, offset: 0, wallOffset: 0,      // offset: waktu server − performance.now()
   reject: null,           // 'full' | 'version' | 'kicked' | 'auth' | null
 };
 
@@ -22,6 +22,8 @@ let ws = null, retry = 0, pingTimer = 0, profile = null, wantJoin = false, gotPo
 let connectAt = 0, failCount = 0, everOnline = false;
 
 export const serverNow = () => performance.now() + net.offset;
+// jam dinding SERVER (ms epoch): siklus pagi/siang/malam memakainya supaya semua pemain sama walau jam HP/PC mereka berbeda
+export const serverWall = () => Date.now() + net.wallOffset;
 const isOpen = () => ws && ws.readyState === WebSocket.OPEN;
 
 export function connect() {
@@ -80,6 +82,7 @@ function onJson(m) {
     case 'welcome':
       net.joined = true; net.id = m.id; net.reject = null; net.online = m.players.length + 1;
       if (!gotPong) net.offset = m.s - performance.now();
+      if (Number.isFinite(m.w)) net.wallOffset = m.w - Date.now();
       emit('welcome', m); emit('status');
       return;
     case 'reject':
@@ -92,6 +95,7 @@ function onJson(m) {
       const t = performance.now(), rtt = t - m.c, off = m.s + rtt / 2 - t;
       net.offset = gotPong ? net.offset + (off - net.offset) * 0.2 : off;
       net.rtt = gotPong ? net.rtt + (rtt - net.rtt) * 0.3 : rtt;
+      if (Number.isFinite(m.w)) { const wo = m.w + rtt / 2 - Date.now(); net.wallOffset = gotPong ? net.wallOffset + (wo - net.wallOffset) * 0.2 : wo; }
       gotPong = true;
       return;
     }
