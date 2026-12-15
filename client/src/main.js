@@ -26,6 +26,7 @@ import { startNetwork, joinGame, updateNet, remotes } from './net/multiplayer.js
 import { net, on } from './net/client.js';
 import { getProfile, lobbyReady, leaveLobby } from './lobby.js';
 import { runFlow } from './auth/ui.js';
+import './police/admin.js';
 
 addEventListener('keydown', (e) => {
   if (typing(e)) return;

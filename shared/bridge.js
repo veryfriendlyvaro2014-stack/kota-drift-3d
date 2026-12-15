@@ -68,6 +68,8 @@ export const QUEST = {
   EXIT_MS: 6500,                                                          // sinematik keluar garasi
   COMPLETE_MS: 12000,                                                     // sinematik MISSION COMPLETE
 };
+// di dalam garasi Pos Polisi (ruang tertutup di belakang pintu)
+export const inGarage = (x, z) => Math.abs(x - STATION.X) <= STATION.BAY_W / 2 + 0.5 && z >= STATION.Z - STATION.D / 2 && z <= QUEST.DOOR_Z + 0.5;
 // dalam jangkauan pintu garasi (dari dalam): posisi tengah mobil
 export const nearDoor = (x, z) => Math.abs(x - STATION.X) <= STATION.BAY_W / 2 + 1.5 && z >= QUEST.DOOR_Z - 8 && z <= QUEST.DOOR_Z + 1;
 

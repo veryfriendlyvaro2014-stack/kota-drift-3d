@@ -142,7 +142,7 @@ test('kota aman: ngebut 200 km/j di dalam kota tidak pernah dikejar; masuk jemba
 
 
 /* ---------------- misi: penjara garasi, kabur, hadiah ---------------- */
-function setupQuest(info, n = 1) {
+function setupQuest(info, n = 1, adminCode = 'KODE-ADMIN-UJI') {
   let mono = 0; const calls = { stage: [], fine: [], complete: [] };
   const tickets = new Tickets();
   const quest = {
@@ -150,7 +150,8 @@ function setupQuest(info, n = 1) {
     fine: async (u) => { calls.fine.push(u); return { fine: 250, coins: 250, save: {} }; },
     complete: async (u) => { calls.complete.push(u); return { first: true, coins: 1250, save: { skins: ['police'], skin: null, coins: 1250 } }; },
   };
-  const room = new Room({ log: () => {}, timers: false, mono: () => mono, wall: () => mono, tickets, requireAuth: true, quest });
+  const admin = { code: adminCode, grant: async (u) => { calls.admin = (calls.admin || 0) + 1; return { coins: 1000000000, cars: ['kota', 'coupe', 'muscle', 'gtr'], skins: ['police'] }; } };
+  const room = new Room({ log: () => {}, timers: false, mono: () => mono, wall: () => mono, tickets, requireAuth: true, quest, admin });
   const ws = new FakeWs(); room.connect(ws, 'ip0');
   ws.msg({ t: 'hello', v: PROTOCOL_VERSION, ticket: tickets.issue({ userId: 7, name: 'Q', color: 0, car: 'kota', skin: null, stage: null, done: false, ...info }) });
   const others = [];
@@ -248,4 +249,41 @@ test('misi selesai: ditangkap lagi tanpa skin -> escort tanpa denda & tanpa misi
   let x = 520; for (let t = 0; t < 8; t += 0.05) { x += 55 * 0.05; K.adv(50); K.ws.bin(encodeCarMsg(car(Math.min(x, 940), BRIDGE.Z, { vx: 55 }))); K.room.tick(); }
   assert.equal(K.room.police.chases.size, 0, 'skin polisi: tidak dikejar');
   assert.equal(K.p.skin, 'police');
+});
+
+
+/* ---------------- peralatan admin (kode di env VPS; di tes memakai kode palsu) ---------------- */
+async function tryAdmin(S, code) {
+  const c = [...S.room.conns][0];
+  S.ws.sent.length = 0;
+  await S.room.onAdmin(c, S.p, { code });
+  await flush();
+  return S.ws.json('admin').at(-1);
+}
+const GARAGE = { x: QUEST.JAIL.x, y: 0.5, z: -6 };
+
+test('admin: selesai misi + di dalam garasi + kode benar -> peralatan diberikan', async () => {
+  const S = setupQuest({ done: true }); S.p.last = { ...GARAGE };
+  const r = await tryAdmin(S, 'KODE-ADMIN-UJI');
+  assert.equal(r.ok, true); assert.equal(r.save.coins, 1000000000); assert.equal(S.calls.admin, 1);
+});
+
+test('admin: semua kegagalan dijawab sama (invalid): kode salah, belum selesai misi, di luar garasi, fitur mati', async () => {
+  const S = setupQuest({ done: true }); S.p.last = { ...GARAGE };
+  assert.deepEqual(await tryAdmin(S, 'salah'), { t: 'admin', ok: false, reason: 'invalid' });
+  assert.equal((await tryAdmin(S, { x: 1 })).reason, 'invalid', 'bukan string');
+  const N = setupQuest({ done: false }); N.p.last = { ...GARAGE };
+  assert.deepEqual(await tryAdmin(N, 'KODE-ADMIN-UJI'), { t: 'admin', ok: false, reason: 'invalid' });
+  const O = setupQuest({ done: true }); O.p.last = { x: QUEST.JAIL.x, y: 0.5, z: 30 };   // di jalan, bukan di dalam garasi
+  assert.equal((await tryAdmin(O, 'KODE-ADMIN-UJI')).reason, 'invalid');
+  const F = setupQuest({ done: true }, 1, ''); F.p.last = { ...GARAGE };   // ADMIN_CODE tidak diatur
+  assert.equal((await tryAdmin(F, '')).reason, 'invalid'); assert.equal((await tryAdmin(F, 'KODE-ADMIN-UJI')).reason, 'invalid');
+  assert.equal((S.calls.admin || 0) + (N.calls.admin || 0) + (O.calls.admin || 0) + (F.calls.admin || 0), 0, 'tidak ada pemberian');
+});
+
+test('admin: percobaan dibatasi (5 per 10 menit); kode benar tetap ditolak sementara', async () => {
+  const S = setupQuest({ done: true }); S.p.last = { ...GARAGE };
+  for (let i = 0; i < 5; i++) assert.equal((await tryAdmin(S, 'tebak' + i)).reason, 'invalid');
+  assert.equal((await tryAdmin(S, 'KODE-ADMIN-UJI')).reason, 'slow');
+  assert.ok(!S.calls.admin);
 });
