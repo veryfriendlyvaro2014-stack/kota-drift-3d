@@ -47,6 +47,7 @@ export const POLICE = {
   SPEED: 48,                   // m/s (173 km/jam) kecepatan maksimum polisi
   ARREST_DIST: 14, ARREST_S: 1.2,   // tertangkap: ada polisi sedekat ini selama sekian detik (kecepatan berapa pun)
   ESCAPE_DIST: 320, ESCAPE_S: 8, CALM_S: 25, CALM_DIST: 60,
+  QUEST_SPEED: 24,             // m/s (86 km/jam): polisi saat tahap kabur misi dibuat lebih pelan agar misi lebih mudah
   SPAWN_MIN: 150, SPAWN_MAX: 280,   // polisi muncul di jembatan/pulau, sejauh ini dari pemain
   COOLDOWN_MS: 60000,          // setelah ditangkap / lolos: tidak dikejar lagi selama ini
   ARREST_MS: 17000,            // lama sinematik penangkapan sebelum dilepas

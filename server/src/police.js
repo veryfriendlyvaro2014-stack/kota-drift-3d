@@ -85,8 +85,8 @@ export class PoliceDirector {
     }
     if (!taken.length) return;   // semua mobil sedang dipakai pengejaran lain
     this.chases.set(p.id, { since: 0, arrestT: 0, farT: 0, calmT: 0, name: p.name, forced });
-    const spots = this.spawnSpots(p, taken.length);
-    taken.forEach((c, i) => this.spawn(c, spots[i], p));
+    const spots = forced ? this.questSpots(p, taken.length) : this.spawnSpots(p, taken.length);
+    taken.forEach((c, i) => { this.spawn(c, spots[i], p); c.slow = forced; });
     this.dirty = true;
     ev.push({ e: 'chase', id: p.id, name: p.name, n: taken.length, forced });
   }
@@ -119,8 +119,18 @@ export class PoliceDirector {
     return out;
   }
 
+  // tahap kabur misi: polisi muncul DI BELAKANG pemain (arah pulau/timur, pemain kabur ke barat), berderet 55 m dan seterusnya
+  questSpots(p, n) {
+    const out = [];
+    for (let k = 0; k < n; k++) {
+      const x = Math.min(ROAD_END_X, Math.max(p.x + 55 + k * 14, BRIDGE.X0)), z = BRIDGE.Z + (k % 2 ? 2.6 : -2.6);
+      out.push({ x, z, wp: nearestNode(x, BRIDGE.Z) });
+    }
+    return out;
+  }
+
   spawn(c, node, target) {
-    c.on = true; c.x = node.x; c.z = node.z; c.speed = 0; c.steer = 0; c.brake = false; c.target = target.id; c.path = null; c.wp = node; c.repath = 0;
+    c.on = true; c.x = node.x; c.z = node.z; c.speed = 0; c.steer = 0; c.brake = false; c.target = target.id; c.path = null; c.wp = node.wp || node; c.repath = 0;
     c.yaw = yawOf(target.x - node.x, target.z - node.z);
     // menghadap sepanjang jalan (sumbu terdekat) menuju target
     const ax = Math.abs(target.x - node.x) > Math.abs(target.z - node.z);
@@ -148,7 +158,7 @@ export class PoliceDirector {
     else { gx = c.wp.x; gz = c.wp.z; }
     const want = yawOf(gx - c.x, gz - c.z), diff = wrap(want - c.yaw);
     // kecepatan: sebelum belokan tajam di simpul berikutnya mengerem (v^2 = v_belok^2 + 2*a*jarak); dekat target menyamai target
-    let vmax = POLICE.SPEED;
+    let vmax = c.slow ? POLICE.QUEST_SPEED : POLICE.SPEED;   // tahap kabur misi: lebih pelan
     const dw = Math.hypot(gx - c.x, gz - c.z);
     const nxt = c.path && c.path.length > 2 ? c.path[2] : null, cur = c.wp;
     if (!(aligned && d < 90) && cur && nxt) {
@@ -158,7 +168,7 @@ export class PoliceDirector {
     const ad = Math.abs(diff);   // sedang berbelok tajam/putar balik: pelan supaya jari-jari belok kecil dan tetap di badan jalan
     if (ad > 1.1) vmax = Math.min(vmax, 11); else if (ad > 0.6) vmax = Math.min(vmax, 20); else if (ad > 0.3) vmax = Math.min(vmax, 32);
     if (aligned && d < 40) vmax = Math.min(vmax, Math.max(10, (t.kmh / 3.6) + 6));
-    const a = c.speed < vmax ? 24 : -45;
+    const a = c.speed < vmax ? (c.slow ? 12 : 24) : -45;
     c.brake = a < 0 && c.speed - vmax > 4;
     c.speed = Math.max(0, c.speed + a * dt); if (a > 0 && c.speed > vmax) c.speed = vmax;
     const rate = 2.6 - Math.min(1.4, c.speed / 40);          // belok lebih lambat di kecepatan tinggi
