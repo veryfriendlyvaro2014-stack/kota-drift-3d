@@ -432,15 +432,15 @@ test('nenek: tahap cari: dekat kucing tapi terlalu cepat -> kucing kabur (pering
   const S = setupQuest({ done: true, rq: 'done', gq: 'search' });
   const c = GRANNY.CAT1;
   placeAt(S, c.x + 200, c.z); S.room.tickGranny(); assert.equal(gmsgs(S, 'spot').length, 0, 'jauh: belum terlihat');
-  placeAt(S, c.x + 30, c.z, 60); S.room.tickGranny();
+  placeAt(S, c.x + 30, c.z, GRANNY.SLOW_KMH + 60); S.room.tickGranny();
   assert.equal(gmsgs(S, 'spot').length, 1, 'kucing terlihat'); assert.equal(gmsgs(S, 'spook').length, 1, 'terlalu cepat: kucing kabur');
   S.room.tickGranny(); assert.equal(gmsgs(S, 'spot').length, 1, 'petunjuk tidak diulang'); assert.equal(gmsgs(S, 'spook').length, 1, 'peringatan berjeda');
-  S.adv(GRANNY.SPOOK_MS + 100); placeAt(S, c.x + 3, c.z, 40); S.room.tickGranny(); assert.equal(gmsgs(S, 'spook').length, 2); assert.equal(S.p.gq, 'search', 'dekat tapi cepat: tidak ditemukan');
+  S.adv(GRANNY.SPOOK_MS + 100); placeAt(S, c.x + 3, c.z, GRANNY.SLOW_KMH + 40); S.room.tickGranny(); assert.equal(gmsgs(S, 'spook').length, 2); assert.equal(S.p.gq, 'search', 'dekat tapi cepat: tidak ditemukan');
   assert.equal(S.calls.gFound, undefined);
   placeAt(S, c.x + 3, c.z, GRANNY.SLOW_KMH - 1); S.room.tickGranny(); await flush();
   assert.equal(S.calls.gFound, 1); assert.equal(S.p.gq, 'chase'); const f = gmsgs(S, 'found')[0]; assert.ok(f && f.ms === GRANNY.WAKE_MS);
   S.room.tickGranny(); S.room.tickGranny(); await flush(); assert.equal(S.calls.gFound, 1, 'hanya sekali');
-  const B = setupQuest({ done: true, rq: 'done', gq: 'search' });   // tepat di batas 15 km/jam = masih terlalu cepat
+  const B = setupQuest({ done: true, rq: 'done', gq: 'search' });   // tepat di batas (SLOW_KMH) = masih terlalu cepat
   placeAt(B, c.x + 3, c.z, GRANNY.SLOW_KMH); B.room.tickGranny(); await flush(); assert.equal(B.calls.gFound, undefined);
 });
 
