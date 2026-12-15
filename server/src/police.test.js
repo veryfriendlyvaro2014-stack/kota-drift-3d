@@ -59,6 +59,22 @@ test('ngebut di jembatan tetap tertangkap: target melaju 150 km/j (lebih lambat 
   assert.ok(arrest, 'tertangkap walau tidak berhenti'); assert.equal(arrest.id, 1);
 });
 
+test('tahap kabur (paksa): polisi muncul DI BELAKANG, lebih pelan, dan tetap mengejar walau pemain berhenti sampai menangkap', () => {
+  const d = new PoliceDirector({ rng: mulberry(31) }), p = mk(1, 840, 30, 0), w = world(p);
+  d.forceChase(p);
+  const cars = d.active(); assert.equal(cars.length, 4);
+  for (const c of cars) assert.ok(c.x >= p.x + 50 && c.x <= ROAD_END_X, `di belakang (timur) pemain: ${c.x}`);
+  // pemain kabur ke barat pada 100 km/j: kecepatan polisi tidak pernah melewati QUEST_SPEED, dan pengejaran tidak berhenti
+  let maxV = 0, ended = false;
+  step(d, w, 25, 0.05, () => { p.x -= 27.8 * 0.05; p.vx = -27.8; p.kmh = 100; for (const c of d.active()) maxV = Math.max(maxV, c.speed); if (!d.chases.has(1)) ended = true; });
+  assert.ok(maxV <= POLICE.QUEST_SPEED + 1e-6, `kecepatan polisi ${maxV}`); assert.equal(ended, false);
+  // pemain berhenti total jauh dari polisi: tetap dikejar (tidak lolos), dan akhirnya ditangkap
+  p.kmh = 0; p.vx = 0; const cs = d.carsOf(1); for (const c of cs) { c.x = p.x + 400; c.speed = 0; }
+  let arrest = false;
+  step(d, w, 70, 0.05, () => {}).forEach((e) => { if (e.e === 'escape') assert.fail('tidak boleh lolos'); if (e.e === 'arrest') arrest = true; });
+  assert.ok(arrest, 'polisi tetap mengejar sampai menangkap');
+});
+
 test('lolos: polisi tertinggal jauh -> event escape; tenang lama (polisi jauh) juga lolos', () => {
   const frozen = () => (d) => { for (const c of d.cars) if (c.on) { c.x = 400; c.z = 30; c.speed = 0; } };
   const d = new PoliceDirector({ rng: mulberry(9) }), p = mk(1, 450, 30, 150), w = world(p);
