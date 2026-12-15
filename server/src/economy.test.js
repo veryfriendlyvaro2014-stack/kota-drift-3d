@@ -222,3 +222,28 @@ test('admin: adminGrant memberi semua mobil/part (termasuk bergerbang)/skin dan 
     assert.equal((await profile.fine(s.db, w.id)).coins, 55, 'akun biasa tetap kena denda (110 -> 55)');
   } finally { await s.stop(); }
 });
+
+test('misi perampok di DB: terima butuh Skin Polisi, hitung atomik, 10 -> ready, klaim sekali (+3000), tiket & /me memuat status', opts, async () => {
+  const s = await setup();
+  try {
+    const u = await s.user();
+    assert.equal(await profile.robberAccept(s.db, u.id), null, 'belum selesai misi polisi');
+    assert.equal(await profile.robberCaught(s.db, u.id), null, 'belum menerima misi');
+    await profile.completeQuest(s.db, u.id);   // dapat Skin Polisi
+    const a = await profile.robberAccept(s.db, u.id); assert.deepEqual(a, { stage: 'active', n: 0, need: 10 });
+    assert.equal(await profile.robberAccept(s.db, u.id), null, 'tidak bisa terima dua kali');
+    assert.equal((await u.call('GET', '/api/me')).json.robber.stage, 'active');
+    const t1 = s.tickets.redeem((await u.call('POST', '/api/ws-ticket')).json.ticket); assert.deepEqual([t1.rq, t1.rn], ['active', 0]);
+    // tangkapan bersamaan: semuanya terhitung (UPDATE atomik)
+    const rs = await Promise.all(Array.from({ length: 9 }, () => profile.robberCaught(s.db, u.id)));
+    assert.equal(Math.max(...rs.map((r) => r.n)), 9); assert.ok(rs.every((r) => r.stage === 'active'));
+    const ten = await profile.robberCaught(s.db, u.id); assert.deepEqual([ten.n, ten.stage], [10, 'ready']);
+    assert.equal(await profile.robberCaught(s.db, u.id), null, 'setelah ready tidak menghitung lagi');
+    const before = (await profile.getProfile(s.db, u.id)).save.coins;
+    const claim = await profile.robberClaim(s.db, u.id); assert.equal(claim.coins, before + 3000); assert.equal(claim.robber.stage, 'done');
+    assert.equal(await profile.robberClaim(s.db, u.id), null, 'klaim hanya sekali');
+    const w = await s.user(); await profile.completeQuest(s.db, w.id);
+    assert.equal(await profile.robberClaim(s.db, w.id), null, 'klaim tanpa menyelesaikan misi ditolak');
+    assert.equal((await profile.getProfile(s.db, u.id)).robber.stage, 'done');
+  } finally { await s.stop(); }
+});

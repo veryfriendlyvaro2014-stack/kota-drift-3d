@@ -17,11 +17,16 @@ export function createEconomy({ db, unlockBook, unlockLimit, tickets, requireVer
     // disisipkan ke GET /api/me
     async me(auth) {
       const p = await profile.getProfile(db, auth.userId);
-      return p ? { profile: p.save, color: p.color, imported: p.imported } : {};
+      return p ? { profile: p.save, color: p.color, imported: p.imported, robber: p.robber } : {};
     },
     // diterima juga oleh Room (koin dari ngebut / balapan)
     credit: (userId, n) => profile.credit(db, userId, n),
     adminGrant: (userId) => profile.adminGrant(db, userId),
+    robber: {
+      accept: (userId) => profile.robberAccept(db, userId),
+      caught: (userId) => profile.robberCaught(db, userId),
+      claim: (userId) => profile.robberClaim(db, userId),
+    },
     // misi Pulau Polisi (dipakai Room)
     quest: {
       setStage: (userId, stage) => profile.setStage(db, userId, stage),
@@ -76,7 +81,7 @@ export function createEconomy({ db, unlockBook, unlockLimit, tickets, requireVer
       router.post('/ws-ticket', requireAuth, async (req, res) => {
         const p = await profile.getProfile(db, req.auth.userId);
         if (!p) return res.status(400).json({ error: 'no_profile' });
-        res.json({ ticket: tickets.issue({ userId: req.auth.userId, name: req.auth.user.name, color: p.color, car: p.save.car, skin: p.save.skin, stage: p.stage, done: p.save.skins.includes('police') }) });
+        res.json({ ticket: tickets.issue({ userId: req.auth.userId, name: req.auth.user.name, color: p.color, car: p.save.car, skin: p.save.skin, stage: p.stage, done: p.save.skins.includes('police'), rq: p.robber.stage, rn: p.robber.n }) });
       });
     },
   };

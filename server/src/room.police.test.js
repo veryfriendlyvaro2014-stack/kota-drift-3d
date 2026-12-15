@@ -6,6 +6,7 @@ import { encodeCarMsg, decodeSnapshot } from '../../shared/protocol.js';
 import { PROTOCOL_VERSION } from '../../shared/constants.js';
 import { POLICE, STATION, BRIDGE, ISLAND, ROAD_END_X, QUEST } from '../../shared/bridge.js';
 import { Tickets } from './auth/tickets.js';
+import { ROBBER } from '../../shared/robber.js';
 
 class FakeWs extends EventEmitter {
   readyState = 1; bufferedAmount = 0; sent = [];
@@ -150,8 +151,13 @@ function setupQuest(info, n = 1, adminCode = 'KODE-ADMIN-UJI') {
     fine: async (u) => { calls.fine.push(u); return { fine: 250, coins: 250, save: {} }; },
     complete: async (u) => { calls.complete.push(u); return { first: true, coins: 1250, save: { skins: ['police'], skin: null, coins: 1250 } }; },
   };
+  const robber = {
+    accept: async (u) => { calls.rAccept = (calls.rAccept || 0) + 1; return { stage: 'active', n: 0 }; },
+    caught: async (u) => { calls.rn = (calls.rn || 0) + 1; return { stage: calls.rn >= ROBBER.NEED ? 'ready' : 'active', n: calls.rn }; },
+    claim: async (u) => { calls.rClaim = (calls.rClaim || 0) + 1; return { coins: 4000, robber: { stage: 'done', n: ROBBER.NEED } }; },
+  };
   const admin = { code: adminCode, grant: async (u) => { calls.admin = (calls.admin || 0) + 1; return { coins: 1000000000, cars: ['kota', 'coupe', 'muscle', 'gtr'], skins: ['police'] }; } };
-  const room = new Room({ log: () => {}, timers: false, mono: () => mono, wall: () => mono, tickets, requireAuth: true, quest, admin });
+  const room = new Room({ log: () => {}, timers: false, mono: () => mono, wall: () => mono, tickets, requireAuth: true, quest, admin, robber });
   const ws = new FakeWs(); room.connect(ws, 'ip0');
   ws.msg({ t: 'hello', v: PROTOCOL_VERSION, ticket: tickets.issue({ userId: 7, name: 'Q', color: 0, car: 'kota', skin: null, stage: null, done: false, ...info }) });
   const others = [];
@@ -286,4 +292,62 @@ test('admin: percobaan dibatasi (5 per 10 menit); kode benar tetap ditolak semen
   for (let i = 0; i < 5; i++) assert.equal((await tryAdmin(S, 'tebak' + i)).reason, 'invalid');
   assert.equal((await tryAdmin(S, 'KODE-ADMIN-UJI')).reason, 'slow');
   assert.ok(!S.calls.admin);
+});
+
+
+/* ---------------- misi Tangkap Perampok ---------------- */
+const rob = (S) => S.msgs ? S.ws.json('robber') : [];
+function spawnRobber(S) { S.room.robbers.hadHunters = true; S.room.robbers.nextAt = 0; S.tick(0.1); return S.room.robbers.active()[0]; }
+
+test('perampok: muncul hanya bila ada pemain bermisi aktif; tanpa pemberitahuan; ikut snapshot (id 240+); semua pemain melihat', () => {
+  const S = setupQuest({ done: true, rq: null }, 2);
+  S.p.last = { x: 0, y: 0.5, z: 0 }; S.tick(130);
+  assert.equal(S.room.robbers.active().length, 0, 'tidak ada misi aktif: tidak ada perampok');
+  const A = setupQuest({ done: true, rq: 'active', rn: 3 }, 2);
+  A.p.last = { x: 0, y: 0.5, z: 0 }; A.send(0, 0); A.tick(14);
+  assert.ok(A.room.robbers.active().length >= 1, 'perampok pertama muncul ~12 dtk setelah ada pemburu');
+  for (const w of [A.ws, ...A.others]) assert.equal(w.json('robber').filter((m) => m.e !== 'state').length, 0, 'tidak ada notifikasi muncul');
+  const seen = new Set(); decodeSnapshot(new Uint8Array(A.others[0].binary().at(-1)).slice().buffer, (id) => seen.add(id), () => {});
+  assert.ok([...seen].some((id) => id >= ROBBER.ID0 && id < ROBBER.ID0 + ROBBER.MAX_ALIVE), 'pemain lain melihat perampok di snapshot');
+});
+
+test('perampok: ditabrak (jalur mobil) saat misi aktif -> tertangkap, dihitung, sinematik; pelan/jeda/non-pemburu tidak', async () => {
+  const S = setupQuest({ done: true, rq: 'active', rn: 0 }, 2);
+  S.p.last = { x: 0, y: 0.5, z: 0 }; S.send(0, 0);
+  const r = spawnRobber(S); assert.ok(r);
+  const hit = (kmh = 60) => { S.p.prevPos = { x: r.x - 12, y: 0.5, z: r.z }; S.p.last = { x: r.x + 12, y: 0.5, z: r.z }; S.p.kmh = kmh; S.p.lastV = kmh / 3.6; S.room.tickRobbers(); };
+  hit(3); assert.equal(S.room.robbers.active().length >= 1 && r.on, true, 'terlalu pelan: tidak tertangkap');
+  hit(60); await flush();
+  assert.equal(r.on, false, 'perampok hilang'); const c = S.ws.json('robber').find((m) => m.e === 'caught');
+  assert.ok(c); assert.equal(c.n, 1); assert.equal(c.need, 10); assert.equal(c.ready, false); assert.ok(Number.isFinite(c.x) && Number.isFinite(c.yaw));
+  assert.equal(S.calls.rn, 1);
+  // jeda antar tangkapan (sinematik): perampok lain di jalur tidak langsung tertangkap
+  const r2 = spawnRobber(S) || S.room.robbers.spawn([{ x: 0, z: 0 }], 5);
+  r2.x = r.x; r2.z = r.z; S.p.prevPos = { x: r.x - 12, y: 0.5, z: r.z }; S.p.last = { x: r.x + 12, y: 0.5, z: r.z }; S.p.kmh = 60; S.p.lastV = 17;
+  S.room.tickRobbers(); await flush(); assert.equal(r2.on, true, 'dalam jeda sinematik'); assert.equal(S.calls.rn, 1);
+  // pemain yang tidak bermisi tidak menangkap
+  const N = setupQuest({ done: true, rq: null }, 1); N.p.last = { x: 0, y: 0.5, z: 0 };
+  N.room.robbers.hadHunters = true; N.room.robbers.nextAt = 0; N.room.robbers.update(0.05, 1000, [{ id: 9, x: 0, z: 0 }]); const nr = N.room.robbers.active()[0];
+  N.p.prevPos = { x: nr.x - 12, y: 0.5, z: nr.z }; N.p.last = { x: nr.x + 12, y: 0.5, z: nr.z }; N.p.kmh = 60; N.room.tickRobbers(); await flush();
+  assert.equal(nr.on, true); assert.equal(N.calls.rn, undefined);
+});
+
+test('perampok: 10 tertangkap -> siap diklaim; hadiah hanya dekat NPC, hanya sekali; terima misi butuh selesai misi polisi', async () => {
+  const S = setupQuest({ done: true, rq: 'active', rn: 9 });
+  S.p.last = { x: 0, y: 0.5, z: 0 }; S.send(0, 0);
+  const r = spawnRobber(S);
+  S.calls.rn = 9;   // stub layanan: sudah 9 tersimpan di DB
+  S.p.prevPos = { x: r.x - 12, y: 0.5, z: r.z }; S.p.last = { x: r.x + 12, y: 0.5, z: r.z }; S.p.kmh = 60; S.room.tickRobbers(); await flush();
+  const done = S.ws.json('robber').find((m) => m.e === 'caught'); assert.ok(done); assert.equal(S.p.rq, 'ready');
+  // klaim jauh dari NPC ditolak
+  S.p.last = { x: 300, y: 0.5, z: 300 }; await S.room.onRobber(S.p, { e: 'claim' });
+  assert.ok(S.ws.json('robber').some((m) => m.e === 'deny')); assert.equal(S.calls.rClaim, undefined);
+  S.p.last = { x: ROBBER.NPC.x, y: 0.5, z: ROBBER.NPC.z + 2 }; await S.room.onRobber(S.p, { e: 'claim' });
+  assert.equal(S.calls.rClaim, 1); assert.equal(S.ws.json('coins').find((m) => m.why === 'robber').delta, ROBBER.REWARD_COINS); assert.equal(S.p.rq, 'done');
+  await S.room.onRobber(S.p, { e: 'claim' }); assert.equal(S.calls.rClaim, 1, 'hanya sekali');
+  const N = setupQuest({ done: false, rq: null }); N.p.last = { x: ROBBER.NPC.x, y: 0.5, z: ROBBER.NPC.z };
+  await N.room.onRobber(N.p, { e: 'accept' }); assert.equal(N.calls.rAccept, undefined, 'belum selesai misi polisi');
+  const M = setupQuest({ done: true, rq: null }); M.p.last = { x: ROBBER.NPC.x, y: 0.5, z: ROBBER.NPC.z };
+  await M.room.onRobber(M.p, { e: 'accept' }); assert.equal(M.calls.rAccept, 1); assert.equal(M.p.rq, 'active');
+  await M.room.onRobber(M.p, { e: 'accept' }); assert.equal(M.calls.rAccept, 1, 'tidak bisa terima dua kali');
 });

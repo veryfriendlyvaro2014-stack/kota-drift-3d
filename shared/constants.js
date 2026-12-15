@@ -2,7 +2,7 @@
 // format pesan, layout kota, atau urutan props berubah supaya client lama ditolak.
 import { WALL } from './map.js';
 
-export const PROTOCOL_VERSION = 5;   // 5: misi Pulau Polisi (penjara garasi, kabur, skin polisi). 4: laut, jembatan, polisi. 3: akun (tiket).
+export const PROTOCOL_VERSION = 6;   // 6: misi perampok (NPC polisi, perampok id 240-244). 5: misi Pulau Polisi. 4: laut, jembatan, polisi. 3: akun (tiket).
 
 export const MAX_PLAYERS = 10;
 export const TICK_HZ = 20;            // broadcast snapshot server

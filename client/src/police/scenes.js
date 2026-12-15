@@ -3,13 +3,15 @@
 import * as THREE from 'three';
 import { $ } from '../core/util.js';
 import { game } from '../core/game.js';
-import { chassis, car, placeCar } from '../car/localCar.js';
+import { chassis, car, placeCar, fwdW } from '../car/localCar.js';
+import { createHuman, faceYaw } from '../npc/human.js';
 import { createCarVisual, disposeCarVisual, updateSiren } from '../car/carModel.js';
 import { poseWheels } from '../car/remoteCar.js';
 import { setJailDoor, breakDoor, doorIsSolid } from '../world/harbor.js';
 import { explode, updateExplosion, clearExplosion } from '../fx/explosion.js';
 import { sirenLevel, thudSound } from '../audio.js';
 import { BRIDGE, STATION, QUEST } from '../../../shared/bridge.js';
+import { ROBBER } from '../../../shared/robber.js';
 import { setServerSave } from '../shop/shop.js';
 import { onSceneEnd } from './hooks.js';
 
@@ -45,6 +47,7 @@ function end() {
   const kind = S.kind, m = S.m; S.kind = null;
   for (const c of S.cops) disposeCarVisual(c);
   S.cops = []; clearExplosion(); sirenLevel(0);
+  if (S.rob) { S.rob.dispose(); S.rob = null; } if (S.off) { S.off.dispose(); S.off = null; } if (S.pc) { disposeCarVisual(S.pc); S.pc = null; }
   game.scripted = false; game.frozen = false; game.cine = null; html.classList.remove('cinematic');
   $('missionText').classList.remove('on'); $('fade').classList.remove('on');
   if (kind === 'exit') { setJailDoor(false); if (m) placeCar(m.x, m.z, m.yaw || 0); }
@@ -129,8 +132,89 @@ function updateComplete(rdt, camera) {
   if (S.rt > (S.m.ms || QUEST.COMPLETE_MS) / 1000) end();
 }
 
+/* ---------------- 3. perampok tertangkap ---------------- */
+// Mobil menabrak perampok (slow-motion, terpental) -> mobil polisi datang -> petugas membangunkan & menggiring perampok ke mobil -> pergi.
+const CATCH_MS = 9500;
+export function startCatch(m) {
+  if (S.kind) return;
+  const rob = createHuman({ tint: 0x2c2c30, mask: true }), off = createHuman();
+  if (!rob || !off) { rob?.dispose(); off?.dispose(); return; }   // model manusia belum termuat: lewati sinematik
+  S.m = m; begin('catch', CATCH_MS);
+  game.scripted = false;   // mobil pemain tetap mengikuti fisika (berhenti di tempat tabrakan)
+  const d = new THREE.Vector3(fwdW.x, 0, fwdW.z).normalize(); if (!Number.isFinite(d.x) || d.lengthSq() < 0.5) d.set(-1, 0, 0);
+  chassis.velocity.set(0, 0, 0); chassis.angularVelocity.set(0, 0, 0);
+  S.rob = rob; S.off = off; S.pc = newCop(); S.d = d; S.perp = new THREE.Vector3(-d.z, 0, d.x); S.R0 = new THREE.Vector3(m.x, 0, m.z);
+  S.landed = false; S.rt = 0; S.t = 0; S.scale = 0.3; S.cur = new THREE.Vector3(m.x, 0, m.z);
+  rob.root.position.copy(S.R0); rob.play('sprint'); off.root.visible = false;
+  S.carA = S.R0.clone().addScaledVector(d, -58).addScaledVector(S.perp, 9);
+  S.carB = S.R0.clone().addScaledVector(S.perp, 7.5).addScaledVector(d, -4);
+  const h = $('missionText'); h.querySelector('h1').textContent = 'PERAMPOK TERTANGKAP!';
+  $('missionSub').textContent = m.ready ? `${m.n}/${m.need} — temui polisi untuk hadiahmu!` : `${m.n}/${m.need} perampok`;
+  $('missionReward').innerHTML = '';
+  S.textOn = false;
+}
+const ease = (x) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
+function updateCatch(rdt, camera) {
+  S.rt += rdt;
+  const rt = S.rt, g = 16, landT = 0.9;
+  S.scale += ((rt < 2.6 ? 0.3 : 1) - S.scale) * Math.min(1, rdt * 6);
+  S.t += rdt * S.scale; const t = S.t;
+  const { rob, off, pc, d, perp, R0 } = S;
+  sirenLevel(rt > 2.4 ? 0.7 : 0);
+  // perampok: terpental ke depan searah mobil, jatuh, lalu terkapar -> bangun
+  if (rt < 5.2) {
+    const tt = Math.min(t, landT), y = Math.max(0, 0.9 + 6.4 * tt - 0.5 * g * tt * tt);
+    S.cur.copy(R0).addScaledVector(d, 7.5 * tt); rob.root.position.set(S.cur.x, y, S.cur.z);
+    const face = faceYaw(Math.atan2(d.z, -d.x));
+    if (t < landT) { rob.root.rotation.set(t * 7.5, face, 0, 'YXZ'); rob.play('jump'); }
+    else { rob.root.rotation.set(-Math.PI / 2, face, 0, 'YXZ'); rob.root.position.y = 0.22; rob.play('idle'); if (!S.landed) { S.landed = true; game.shake = 0.6; } }
+  } else if (rt < 6.0) {
+    const k = ease((rt - 5.2) / 0.8); rob.root.rotation.set(-Math.PI / 2 * (1 - k), rob.root.rotation.y, 0, 'YXZ'); rob.root.position.y = 0.22 * (1 - k); rob.play('idle');
+  }
+  // mobil polisi: datang dari belakang (2,6-4,4 dtk), pergi (7,6 dtk ke atas)
+  const dirA = S.carB.clone().sub(S.carA).setY(0).normalize(), yawA = Math.atan2(dirA.z, -dirA.x);
+  let carPos;
+  if (rt < 4.4) carPos = S.carA.clone().lerp(S.carB, ease((rt - 2.6) / 1.8));
+  else if (rt < 7.6) carPos = S.carB.clone();
+  else carPos = S.carB.clone().addScaledVector(dirA, 0.5 * 9 * (rt - 7.6) ** 2);
+  P0.p.copy(carPos).setY(0.47); P0.yaw = yawA;
+  pc.mesh.visible = rt >= 2.6; pc.wheels.forEach((w) => (w.visible = rt >= 2.6));
+  S.spin += (rt < 4.4 ? 12 : rt > 7.6 ? 10 : 0) * rdt;
+  place(pc, P0, 0, S.spin); updateSiren(pc, rt);
+  // petugas: turun dari mobil (4,4), berjalan ke perampok, lalu menggiring perampok ke mobil
+  const door = P0.p.clone().addScaledVector(perp, -1.9).addScaledVector(d, 0.6).setY(0);
+  const spot = S.cur.clone().addScaledVector(perp, 1.3).setY(0);
+  if (rt >= 4.4 && rt < 7.6) {
+    off.root.visible = true;
+    let pos, moving = true;
+    if (rt < 5.2) pos = door.clone().lerp(spot, ease((rt - 4.4) / 0.8));
+    else if (rt < 6.0) { pos = spot; moving = false; }
+    else pos = spot.clone().lerp(door, ease((rt - 6.0) / 1.5));
+    const to = rt < 5.2 ? spot : rt < 6.0 ? S.cur : door;
+    off.root.position.copy(pos); off.root.rotation.y = faceYaw(Math.atan2(to.z - pos.z, -(to.x - pos.x)));
+    off.play(moving ? 'walk' : 'idle', 0.15, 1.2);
+    if (rt >= 6.0) {   // perampok mengikuti petugas
+      const rp = S.cur.clone().lerp(door, ease((rt - 6.1) / 1.5));
+      rob.root.position.set(rp.x, 0, rp.z); rob.root.rotation.y = faceYaw(Math.atan2(door.z - rp.z, -(door.x - rp.x))); rob.play('walk', 0.15, 1.2);
+      if (rt > 7.5) rob.root.visible = false;
+    }
+    if (rt > 7.55) off.root.visible = false;
+  } else if (rt >= 7.6) { off.root.visible = false; rob.root.visible = false; }
+  rob.update(rdt * (rt < 2.6 ? S.scale : 1)); if (off.root.visible) off.update(rdt);
+  if (!S.textOn && rt > 2.9) { S.textOn = true; $('missionText').classList.add('on'); }
+  if (rt > CATCH_MS / 1000 - 0.9 && !S.fade) { S.fade = true; $('fade').classList.add('on'); }
+  // kamera
+  const rp = rob.root.position;
+  if (rt < 2.6) { camera.position.set(rp.x + perp.x * 8 - d.x * 2, 1.5, rp.z + perp.z * 8 - d.z * 2); camera.lookAt(rp.x, Math.max(0.8, rp.y), rp.z); camera.fov = 46; }
+  else if (rt < 5.2) { const mx = (rp.x + carPos.x) / 2, mz = (rp.z + carPos.z) / 2; camera.position.set(mx - perp.x * 11 + d.x * 8, 3.2, mz - perp.z * 11 + d.z * 8); camera.lookAt(mx, 1.0, mz); camera.fov = 52; }
+  else { const mx = (rp.x + carPos.x) / 2, mz = (rp.z + carPos.z) / 2; camera.position.set(mx - perp.x * 8 - d.x * 5, 1.9, mz - perp.z * 8 - d.z * 5); camera.lookAt(mx, 1.1, mz); camera.fov = 48; }
+  camera.updateProjectionMatrix();
+  if (rt > CATCH_MS / 1000) end();
+}
+
 export function updateScene(dt, camera) {
   if (!S.kind) return;
   if (S.kind === 'exit') { S.t += dt; updateExit(dt, camera); }
+  else if (S.kind === 'catch') updateCatch(dt, camera);
   else updateComplete(dt, camera);
 }

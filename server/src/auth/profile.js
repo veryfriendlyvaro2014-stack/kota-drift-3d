@@ -6,6 +6,7 @@ import { SKINS } from '../../../shared/skins.js';
 import { CAR_COLORS } from '../../../shared/constants.js';
 import { grantSkin } from '../../../shared/skins.js';
 import { QUEST } from '../../../shared/bridge.js';
+import { ROBBER } from '../../../shared/robber.js';
 
 export const IMPORT_MAX_COINS = 100_000;
 export const ADMIN_COINS = 1_000_000_000;   // batas atas koin di sistem (sanitizeSave): praktis tak terbatas
@@ -15,9 +16,11 @@ export function rowToSave(r) {
 }
 const saveToParams = (s) => [s.coins, s.total, s.cars, s.car, s.owned, JSON.stringify(s.equipped), s.unlocked, s.skins, s.skin];
 
+export const robberOf = (r) => ({ stage: r.robber_stage || null, n: Number(r.robbers_caught) || 0, need: ROBBER.NEED });
+
 export async function getProfile(db, userId) {
   const { rows } = await db.query('SELECT * FROM profiles WHERE user_id = $1', [userId]);
-  return rows[0] ? { save: rowToSave(rows[0]), color: rows[0].color, imported: !!rows[0].imported_at, stage: rows[0].police_stage || null } : null;
+  return rows[0] ? { save: rowToSave(rows[0]), color: rows[0].color, imported: !!rows[0].imported_at, stage: rows[0].police_stage || null, robber: robberOf(rows[0]) } : null;
 }
 
 // Ubah profil secara atomik: baris dikunci (FOR UPDATE), fn(save) memutasi memakai fungsi shared dan mengembalikan {ok,...};
@@ -134,4 +137,28 @@ export async function adminGrant(db, userId) {
   if (!r.ok) return null;
   await db.query('UPDATE profiles SET is_admin = true WHERE user_id = $1', [userId]);
   return r.save;
+}
+
+/* ---------------- misi Tangkap Perampok ---------------- */
+// terima misi: hanya bila sudah menyelesaikan misi polisi (punya Skin Polisi) dan belum pernah menerima. Mengembalikan status atau null.
+export async function robberAccept(db, userId) {
+  const { rows } = await db.query(
+    `UPDATE profiles SET robber_stage = 'active', robbers_caught = 0
+      WHERE user_id = $1 AND robber_stage IS NULL AND $2 = ANY(skins) RETURNING robber_stage, robbers_caught`, [userId, QUEST.REWARD_SKIN]);
+  return rows[0] ? robberOf(rows[0]) : null;
+}
+// satu perampok tertangkap (hanya saat misi aktif); mencapai NEED -> siap diklaim. Atomik dalam satu UPDATE.
+export async function robberCaught(db, userId) {
+  const { rows } = await db.query(
+    `UPDATE profiles SET robbers_caught = robbers_caught + 1,
+            robber_stage = CASE WHEN robbers_caught + 1 >= $2 THEN 'ready' ELSE robber_stage END
+      WHERE user_id = $1 AND robber_stage = 'active' RETURNING robber_stage, robbers_caught`, [userId, ROBBER.NEED]);
+  return rows[0] ? robberOf(rows[0]) : null;
+}
+// klaim hadiah: hanya saat 'ready', sekali saja; koin masuk dalam UPDATE yang sama. Mengembalikan { coins, robber } atau null.
+export async function robberClaim(db, userId) {
+  const { rows } = await db.query(
+    `UPDATE profiles SET robber_stage = 'done', coins = coins + $2, total_earned = total_earned + $2, version = version + 1, updated_at = now()
+      WHERE user_id = $1 AND robber_stage = 'ready' RETURNING coins, robber_stage, robbers_caught`, [userId, ROBBER.REWARD_COINS]);
+  return rows[0] ? { coins: Number(rows[0].coins), robber: robberOf(rows[0]) } : null;
 }
