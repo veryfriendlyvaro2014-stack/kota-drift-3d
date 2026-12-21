@@ -65,3 +65,8 @@ Tidak ada redirect http->https di nginx (menyebabkan loop pada Flexible); aktifk
 ## Mengaktifkan login wajib (urutan)
 1. Deploy kode (klien v3 + server). 2. Tambah `REQUIRE_AUTH=1` ke compose, `docker compose up -d game` (recreate). 3. Cek `docker logs kota-game` memuat `wajib login: true`.
 Bila perlu rollback cepat: hapus `REQUIRE_AUTH`, `docker compose up -d game`.
+
+## Halaman status (Uptime Kuma) — status.biwebs.biz.id
+- Container `kuma` (image `louislam/uptime-kuma:1`) ditambahkan di `/opt/web/docker-compose.yml` SERVER (file itu root-owned dan tidak ada di repo); data di `/opt/web/kuma` (SQLite, ikut dicadangkan bila folder itu dicadangkan).
+- Nginx meneruskan `status.biwebs.biz.id` ke `kuma:3001` (server block di `nginx.conf` repo ini, dengan dukungan WebSocket). DNS: CNAME `status` -> `biwebs.biz.id` (proxied, Cloudflare).
+- Akun admin dibuat sendiri oleh pemilik di halaman pertama kali dibuka; kata sandi tidak disimpan di repo/server oleh kami.
